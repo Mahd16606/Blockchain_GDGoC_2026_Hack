@@ -136,16 +136,15 @@ importers:
       '@compute402/types':
         specifier: workspace:*
         version: link:../types
+      '@types/express':
+        specifier: ^5.0.0
+        version: 5.0.6
       express:
         specifier: ^4.21.0
         version: 4.22.3
       viem:
         specifier: ^2.21.0
         version: 2.58.8(typescript@5.9.3)(zod@4.6.7)
-    devDependencies:
-      '@types/express':
-        specifier: ^5.0.0
-        version: 5.0.6
 
   packages/types: {}
 
