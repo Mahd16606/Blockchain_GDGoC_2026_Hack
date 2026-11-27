@@ -23,6 +23,8 @@ import type {
   X402StepId,
 } from "@/lib/types";
 
+export type AppTab = "playground" | "market" | "host";
+
 export interface ActionLoadingState {
   prompt: boolean;
   toggleNode: boolean;
@@ -32,6 +34,14 @@ export interface ActionLoadingState {
   clawback: boolean;
   registerNode: boolean;
   reset: boolean;
+}
+
+export interface LastReceiptMeta {
+  settlementTxHash?: string;
+  settlementNodeName?: string;
+  failedOverFrom?: string;
+  refundTxHash?: string;
+  dividendTickUsdc: number;
 }
 
 export type X402StepsMap = Record<X402StepId, X402StepEvent>;
@@ -68,6 +78,10 @@ function createIdleSteps(): X402StepsMap {
     },
   };
 }
+
+const INITIAL_RECEIPT_META: LastReceiptMeta = {
+  dividendTickUsdc: 0,
+};
 
 function showTxToast(
   kind: "success" | "info" | "warning",
@@ -110,8 +124,15 @@ export interface Compute402ContextValue {
   steps: X402StepsMap;
   activeStepSummary: string;
   escrowCountdown: EscrowCountdownState | null;
+  escrowRemainingSec: number | null;
+  lastReceiptMeta: LastReceiptMeta;
   loading: ActionLoadingState;
   isMockMode: boolean;
+  activeTab: AppTab;
+  hasUnreadDividendTick: boolean;
+  setActiveTab: (tab: AppTab) => void;
+  toggleDemoSession: () => void;
+  toggleConnectWallet: () => void;
   executePrompt: (prompt: string) => Promise<void>;
   setNodeLoadShedding: (nodeId: string, killed: boolean) => Promise<void>;
   buyShares: (nodeId: string, amountUsdc: number) => Promise<void>;
@@ -144,9 +165,16 @@ export function Compute402Provider({
 }) {
   const initialSnapshot = React.useMemo(() => createInitialMockSnapshot(), []);
   const [nodes, setNodes] = React.useState<GpuNode[]>(initialSnapshot.nodes);
-  const [wallet, setWallet] = React.useState<UserWalletState>(
+  const [baseWallet, setBaseWallet] = React.useState<UserWalletState>(
     initialSnapshot.wallet
   );
+  const [walletSession, setWalletSession] = React.useState<{
+    isDemoSession: boolean;
+    isConnected: boolean;
+  }>({
+    isDemoSession: initialSnapshot.wallet.isDemoSession,
+    isConnected: initialSnapshot.wallet.isConnected,
+  });
   const [stats, setStats] = React.useState<ProtocolStats>(
     initialSnapshot.stats
   );
@@ -160,12 +188,94 @@ export function Compute402Provider({
   );
   const [escrowCountdown, setEscrowCountdown] =
     React.useState<EscrowCountdownState | null>(null);
+  const [escrowDeadlineMs, setEscrowDeadlineMs] = React.useState<number | null>(
+    null
+  );
+  const [countdownNowMs, setCountdownNowMs] = React.useState<number>(0);
+  const [lastReceiptMeta, setLastReceiptMeta] =
+    React.useState<LastReceiptMeta>(INITIAL_RECEIPT_META);
   const [loading, setLoading] =
     React.useState<ActionLoadingState>(INITIAL_LOADING);
 
+  const [activeTab, setActiveTabState] = React.useState<AppTab>("playground");
+  const [hasUnreadDividendTick, setHasUnreadDividendTick] =
+    React.useState<boolean>(false);
+
+  const activeTabRef = React.useRef<AppTab>(activeTab);
+  React.useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  // Smooth 0.1s clock driven strictly inside the interval callback while an escrow deadline is active
+  React.useEffect(() => {
+    if (escrowDeadlineMs === null) return;
+    const timer = setInterval(() => {
+      setCountdownNowMs(Date.now());
+    }, 100);
+    return () => clearInterval(timer);
+  }, [escrowDeadlineMs]);
+
+  const escrowRemainingSec = React.useMemo<number | null>(() => {
+    if (!escrowCountdown) return null;
+    if (!escrowCountdown.active) {
+      return escrowCountdown.refunded ? 0 : null;
+    }
+    if (escrowDeadlineMs === null || countdownNowMs === 0) {
+      return escrowCountdown.secondsLeft;
+    }
+    const remaining = Math.max(0, (escrowDeadlineMs - countdownNowMs) / 1000);
+    return Math.round(remaining * 10) / 10;
+  }, [escrowCountdown, escrowDeadlineMs, countdownNowMs]);
+
+  const setActiveTab = React.useCallback((tab: AppTab) => {
+    setActiveTabState(tab);
+    if (tab === "market") {
+      setHasUnreadDividendTick(false);
+    }
+  }, []);
+
+  const toggleDemoSession = React.useCallback(() => {
+    setWalletSession((prev) => {
+      const nextDemo = !prev.isDemoSession;
+      if (nextDemo) {
+        toast.success("Demo Session active — instant signing");
+        return { isDemoSession: true, isConnected: true };
+      }
+      toast.info("Standard wallet mode");
+      return { isDemoSession: false, isConnected: false };
+    });
+  }, []);
+
+  const toggleConnectWallet = React.useCallback(() => {
+    setWalletSession((prev) => {
+      if (prev.isDemoSession) {
+        toast.info("Demo Session active — instant signing");
+        return prev;
+      }
+      const nextConnected = !prev.isConnected;
+      if (nextConnected) {
+        toast.success("Wallet connected", {
+          description: "Avalanche Fuji (43113) session ready.",
+        });
+      } else {
+        toast.info("Wallet disconnected");
+      }
+      return { ...prev, isConnected: nextConnected };
+    });
+  }, []);
+
+  const wallet = React.useMemo<UserWalletState>(
+    () => ({
+      ...baseWallet,
+      isDemoSession: walletSession.isDemoSession,
+      isConnected: walletSession.isConnected,
+    }),
+    [baseWallet, walletSession]
+  );
+
   const applySnapshot = React.useCallback((snapshot: Compute402Snapshot) => {
     setNodes(snapshot.nodes);
-    setWallet(snapshot.wallet);
+    setBaseWallet(snapshot.wallet);
     setStats(snapshot.stats);
   }, []);
 
@@ -201,6 +311,9 @@ export function Compute402Provider({
       setActionLoading("prompt", true);
       setStreamingText("");
       setSteps(createIdleSteps());
+      setLastReceiptMeta(INITIAL_RECEIPT_META);
+      setEscrowCountdown(null);
+      setEscrowDeadlineMs(null);
 
       const userMsg: PromptMessage = {
         id: `user-${Date.now()}`,
@@ -213,7 +326,13 @@ export function Compute402Provider({
       try {
         const result = await compute402Adapter.executePrompt(trimmed, {
           onStep: (event) => {
-            setSteps((prev) => ({ ...prev, [event.step]: event }));
+            setSteps((prev) => ({
+              ...prev,
+              [event.step]: {
+                ...event,
+                rawPayload: event.rawPayload ?? prev[event.step]?.rawPayload,
+              },
+            }));
             setActiveStepSummary(event.summary);
           },
           onToken: (_token, fullText) => {
@@ -224,6 +343,18 @@ export function Compute402Provider({
           },
           onEscrowTick: (countdown) => {
             setEscrowCountdown(countdown);
+            if (countdown?.active) {
+              const now = Date.now();
+              const expected = now + countdown.secondsLeft * 1000;
+              setCountdownNowMs(now);
+              setEscrowDeadlineMs((prev) =>
+                prev === null || Math.abs(prev - expected) > 350
+                  ? expected
+                  : prev
+              );
+            } else {
+              setEscrowDeadlineMs(null);
+            }
           },
           onSettlement: ({
             nodeName,
@@ -232,6 +363,16 @@ export function Compute402Provider({
             failedOverFrom,
             dividendTickUsdc,
           }) => {
+            setLastReceiptMeta((prev) => ({
+              ...prev,
+              settlementTxHash: txHash,
+              settlementNodeName: nodeName,
+              failedOverFrom,
+              dividendTickUsdc,
+            }));
+            if (dividendTickUsdc > 0 && activeTabRef.current !== "market") {
+              setHasUnreadDividendTick(true);
+            }
             const title = failedOverFrom
               ? "Auto-Switched to Backup GPU"
               : "Prompt Settled on Fuji";
@@ -244,6 +385,10 @@ export function Compute402Provider({
           },
           onRefund: ({ nodeName, amountUsdc, txHash, snapshot }) => {
             applySnapshot(snapshot);
+            setLastReceiptMeta((prev) => ({
+              ...prev,
+              refundTxHash: txHash,
+            }));
             setActiveStepSummary("Auto-refunded $0.002 USDC");
             showTxToast(
               "info",
@@ -331,6 +476,7 @@ export function Compute402Provider({
       try {
         const result = await compute402Adapter.claimDividends(nodeId);
         applySnapshot(result.snapshot);
+        setHasUnreadDividendTick(false);
         showTxToast(
           "success",
           "Dividends Claimed to Wallet",
@@ -422,10 +568,17 @@ export function Compute402Provider({
     try {
       const snapshot = await compute402Adapter.resetDemo();
       applySnapshot(snapshot);
+      setWalletSession({
+        isDemoSession: snapshot.wallet.isDemoSession,
+        isConnected: snapshot.wallet.isConnected,
+      });
       setMessages([]);
       setStreamingText("");
       setSteps(createIdleSteps());
       setEscrowCountdown(null);
+      setEscrowDeadlineMs(null);
+      setLastReceiptMeta(INITIAL_RECEIPT_META);
+      setHasUnreadDividendTick(false);
       setActiveStepSummary("Protected by 8s Escrow");
       toast.info("Demo Session Reset", {
         description: "Restored $25.00 USDC, 3 healthy GPUs, and initial shares.",
@@ -445,8 +598,15 @@ export function Compute402Provider({
       steps,
       activeStepSummary,
       escrowCountdown,
+      escrowRemainingSec,
+      lastReceiptMeta,
       loading,
       isMockMode,
+      activeTab,
+      hasUnreadDividendTick,
+      setActiveTab,
+      toggleDemoSession,
+      toggleConnectWallet,
       executePrompt,
       setNodeLoadShedding,
       buyShares,
@@ -465,7 +625,14 @@ export function Compute402Provider({
       steps,
       activeStepSummary,
       escrowCountdown,
+      escrowRemainingSec,
+      lastReceiptMeta,
       loading,
+      activeTab,
+      hasUnreadDividendTick,
+      setActiveTab,
+      toggleDemoSession,
+      toggleConnectWallet,
       executePrompt,
       setNodeLoadShedding,
       buyShares,
