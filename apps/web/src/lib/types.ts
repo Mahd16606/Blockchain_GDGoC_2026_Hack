@@ -17,6 +17,8 @@ export interface GpuNode {
   unvestedUsdc: number;
   status: NodeStatus;
   isKilled: boolean;
+  clawedBack?: boolean;
+  slashedBondAvax?: number;
 }
 
 export type X402StepId =
@@ -146,6 +148,7 @@ export interface ICompute402Adapter {
     nodeId: string,
     killed: boolean
   ): Promise<Compute402Snapshot>;
+  triggerSimulatedFailure(nodeId: string): Promise<Compute402Snapshot>;
   buyShares(nodeId: string, amountUsdc: number): Promise<TxActionResult>;
   claimDividends(
     nodeId?: string

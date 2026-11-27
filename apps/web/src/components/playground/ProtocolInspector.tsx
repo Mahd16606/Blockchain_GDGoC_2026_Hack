@@ -72,7 +72,7 @@ function StepProofAccordion({
   return (
     <Accordion type="single" collapsible className="mt-1.5">
       <AccordionItem value={stepId} className="border-b-0">
-        <AccordionTrigger className="w-fit gap-1.5 py-0.5 text-[11px] font-mono text-[#71717A] hover:text-[#FAFAFA]">
+        <AccordionTrigger className="w-fit gap-1.5 py-0.5 font-mono text-[11px] text-[#A1A1AA] hover:text-[#FAFAFA]">
           <span className="inline-flex items-center gap-1">
             <Code2 className="h-3 w-3" />
             Raw 402 / EIP-712
@@ -116,7 +116,7 @@ export function ProtocolInspector() {
   // Header status pill state
   let headerPillText = "8.0s TTL Ready";
   let headerPillClass =
-    "border-[#27272A] bg-[#09090B] text-[#71717A]";
+    "border-[#27272A] bg-[#09090B] text-[#A1A1AA]";
 
   if (isCountdownActive) {
     headerPillText = `Escrow ${displayRemaining.toFixed(1)}s`;
@@ -174,7 +174,7 @@ export function ProtocolInspector() {
           <h3 className="text-xs font-semibold tracking-tight text-[#FAFAFA]">
             Live x402 Receipt
           </h3>
-          <span className="rounded-md border border-[#27272A] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-[#71717A]">
+          <span className="rounded-md border border-[#27272A] bg-[#09090B] px-1.5 py-0.5 font-mono text-[10px] text-[#A1A1AA]">
             Fuji Escrow
           </span>
         </div>
@@ -191,8 +191,8 @@ export function ProtocolInspector() {
 
         {isCountdownActive && (
           <div
-            className="absolute bottom-0 left-0 h-[2px] bg-[#F59E0B] transition-[width] duration-100 ease-linear"
-            style={{ width: `${progressPct}%` }}
+            className="absolute bottom-0 left-0 right-0 h-[2px] origin-left bg-[#F59E0B] transition-transform duration-100 ease-linear will-change-transform"
+            style={{ transform: `scaleX(${progressPct / 100})` }}
             aria-hidden="true"
           />
         )}
@@ -242,7 +242,13 @@ export function ProtocolInspector() {
           </li>
 
           {/* Step 3: Capture / Auto-Failover */}
-          <li className="relative flex items-start gap-3">
+          <li
+            className={cn(
+              "relative flex items-start gap-3 rounded-xl transition-colors duration-200",
+              stepCapture.status === "failover" &&
+                "-mx-2 border border-[#F59E0B]/30 bg-[#F59E0B]/[0.06] px-2 py-1.5"
+            )}
+          >
             <StepIcon status={stepCapture.status} />
             <div className="min-w-0 flex-1 pt-0.5">
               <p className="text-xs font-medium text-[#FAFAFA]">
@@ -252,7 +258,7 @@ export function ProtocolInspector() {
                 className={cn(
                   "mt-0.5 text-[11px]",
                   stepCapture.status === "failover"
-                    ? "text-[#F59E0B]"
+                    ? "font-medium text-[#F59E0B]"
                     : "text-[#A1A1AA]"
                 )}
               >
@@ -275,7 +281,7 @@ export function ProtocolInspector() {
 
               {stepSettle.status === "idle" &&
               !lastReceiptMeta.settlementTxHash ? (
-                <p className="mt-0.5 text-[11px] text-[#71717A]">
+                <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
                   Fuji tx hash appears on completion
                 </p>
               ) : (

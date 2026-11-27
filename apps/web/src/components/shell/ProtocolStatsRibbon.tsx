@@ -5,8 +5,35 @@ import { useCompute402 } from "@/context/Compute402Context";
 import { formatUsdc } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+function useIncrementPulse(value: number, durationMs = 500): boolean {
+  const prevRef = React.useRef<number>(value);
+  const [pulsing, setPulsing] = React.useState(false);
+
+  React.useEffect(() => {
+    const prev = prevRef.current;
+    prevRef.current = value;
+    if (value <= prev) return;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const rafId = requestAnimationFrame(() => {
+      setPulsing(true);
+      timer = setTimeout(() => setPulsing(false), durationMs);
+    });
+
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (timer) clearTimeout(timer);
+    };
+  }, [value, durationMs]);
+
+  return pulsing;
+}
+
 export function ProtocolStatsRibbon() {
   const { nodes, stats } = useCompute402();
+
+  const txPulsing = useIncrementPulse(stats.totalFujiTxs, 500);
+  const treasuryPulsing = useIncrementPulse(stats.protocolTreasuryUsdc, 500);
 
   const totalNodes = nodes.length;
   const healthyNodes = nodes.filter(
@@ -42,17 +69,31 @@ export function ProtocolStatsRibbon() {
         </div>
 
         {/* Live Protocol Metrics */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[#71717A]">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1 text-[#A1A1AA]">
           <div className="inline-flex items-center gap-1.5">
             <span>Fuji Txs:</span>
-            <span className="font-mono font-medium text-[#FAFAFA] tabular">
+            <span
+              className={cn(
+                "rounded px-1 font-mono font-medium transition-colors duration-300 tabular",
+                txPulsing
+                  ? "bg-[#10B981]/15 text-[#10B981]"
+                  : "text-[#FAFAFA]"
+              )}
+            >
               {stats.totalFujiTxs.toLocaleString("en-US")}
             </span>
           </div>
 
           <div className="inline-flex items-center gap-1.5">
             <span>5% Treasury:</span>
-            <span className="font-mono font-medium text-[#FAFAFA] tabular">
+            <span
+              className={cn(
+                "rounded px-1 font-mono font-medium transition-colors duration-300 tabular",
+                treasuryPulsing
+                  ? "bg-[#10B981]/15 text-[#10B981]"
+                  : "text-[#FAFAFA]"
+              )}
+            >
               {formatUsdc(stats.protocolTreasuryUsdc, 4)}
             </span>
           </div>
