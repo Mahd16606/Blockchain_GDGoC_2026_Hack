@@ -1,0 +1,18 @@
+{
+  "chainId": 43113,
+  "deployer": "0xBC86D78aD3c807cb9bfC1Ae6212164937c8FBa09",
+  "escrowTTL": 8,
+  "minBondWei": "200000000000000000",
+  "network": "avalanche-fuji",
+  "nodeAId": 1,
+  "nodeAName": "GIKI-RTX4060-Hostel11",
+  "nodeARevenueToken": "0x5B6C947cBd0196DFdc55FdC32e1DbED143d5F373",
+  "nodeBId": 2,
+  "nodeBName": "Islamabad-RTX4090-Backup",
+  "nodeBRevenueToken": "0x8c8d54b14E1D454a2260DD68ce29230fDb948C33",
+  "registry": "0x56FE6B5f3646Dd3b6880291aD3F897d3Bc26cED9",
+  "router": "0xF5b978164b719d8CffDaEbE480359A08b3E0d83B",
+  "treasury": "0xBC86D78aD3c807cb9bfC1Ae6212164937c8FBa09",
+  "usdc": "0x0DC21BC674aF456411D98d01E79Ed98e7eaDFbe6",
+  "useTestUsdc": true
+}
