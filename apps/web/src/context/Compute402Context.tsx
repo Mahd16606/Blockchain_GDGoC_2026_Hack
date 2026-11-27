@@ -3,13 +3,17 @@
 import * as React from "react";
 import { ArrowUpRight } from "lucide-react";
 import { toast } from "sonner";
+import type { Address } from "viem";
 import { compute402Adapter, isMockMode } from "@/lib/compute402Adapter";
+import { normalizeWeb3Error } from "@/lib/config";
 import {
   formatAvax,
   formatUsdc,
   getSnowtraceTxUrl,
   shortenHash,
 } from "@/lib/format";
+import { connectFujiWallet } from "@/lib/fujiClient";
+import { liveAdapterInstance } from "@/lib/liveAdapter";
 import { createInitialMockSnapshot } from "@/lib/mockAdapter";
 import type {
   Compute402Snapshot,
@@ -42,6 +46,23 @@ export interface LastReceiptMeta {
   failedOverFrom?: string;
   refundTxHash?: string;
   dividendTickUsdc: number;
+}
+
+export interface ActiveNodeAction {
+  nodeId: string;
+  action: "buy" | "slash" | "clawback" | "timeout";
+}
+
+export interface DividendTickEvent {
+  delta: number;
+  at: number;
+}
+
+export interface StageActProgress {
+  act1Done: boolean;
+  act2Done: boolean;
+  act3Done: boolean;
+  act4Done: boolean;
 }
 
 export type X402StepsMap = Record<X402StepId, X402StepEvent>;
@@ -81,6 +102,13 @@ function createIdleSteps(): X402StepsMap {
 
 const INITIAL_RECEIPT_META: LastReceiptMeta = {
   dividendTickUsdc: 0,
+};
+
+const INITIAL_ACT_PROGRESS: StageActProgress = {
+  act1Done: false,
+  act2Done: false,
+  act3Done: false,
+  act4Done: false,
 };
 
 function showTxToast(
@@ -126,20 +154,24 @@ export interface Compute402ContextValue {
   escrowCountdown: EscrowCountdownState | null;
   escrowRemainingSec: number | null;
   lastReceiptMeta: LastReceiptMeta;
+  lastDividendEvent: DividendTickEvent | null;
+  actProgress: StageActProgress;
   loading: ActionLoadingState;
+  activeNodeAction: ActiveNodeAction | null;
   isMockMode: boolean;
   activeTab: AppTab;
   hasUnreadDividendTick: boolean;
   setActiveTab: (tab: AppTab) => void;
   toggleDemoSession: () => void;
-  toggleConnectWallet: () => void;
-  executePrompt: (prompt: string) => Promise<void>;
+  toggleConnectWallet: () => Promise<void>;
+  executePrompt: (prompt: string) => Promise<boolean>;
   setNodeLoadShedding: (nodeId: string, killed: boolean) => Promise<void>;
-  buyShares: (nodeId: string, amountUsdc: number) => Promise<void>;
-  claimDividends: (nodeId?: string) => Promise<void>;
-  slashNode: (nodeId: string) => Promise<void>;
-  clawbackUnvested: (nodeId: string) => Promise<void>;
-  registerNode: (input: RegisterNodeInput) => Promise<void>;
+  triggerSimulatedFailure: (nodeId: string) => Promise<void>;
+  buyShares: (nodeId: string, amountUsdc: number) => Promise<boolean>;
+  claimDividends: (nodeId?: string) => Promise<boolean>;
+  slashNode: (nodeId: string) => Promise<boolean>;
+  clawbackUnvested: (nodeId: string) => Promise<boolean>;
+  registerNode: (input: RegisterNodeInput) => Promise<boolean>;
   resetDemo: () => Promise<void>;
 }
 
@@ -171,9 +203,11 @@ export function Compute402Provider({
   const [walletSession, setWalletSession] = React.useState<{
     isDemoSession: boolean;
     isConnected: boolean;
+    browserAddress: Address | null;
   }>({
     isDemoSession: initialSnapshot.wallet.isDemoSession,
     isConnected: initialSnapshot.wallet.isConnected,
+    browserAddress: null,
   });
   const [stats, setStats] = React.useState<ProtocolStats>(
     initialSnapshot.stats
@@ -194,17 +228,31 @@ export function Compute402Provider({
   const [countdownNowMs, setCountdownNowMs] = React.useState<number>(0);
   const [lastReceiptMeta, setLastReceiptMeta] =
     React.useState<LastReceiptMeta>(INITIAL_RECEIPT_META);
+  const [lastDividendEvent, setLastDividendEvent] =
+    React.useState<DividendTickEvent | null>(null);
+  const [actProgress, setActProgress] =
+    React.useState<StageActProgress>(INITIAL_ACT_PROGRESS);
   const [loading, setLoading] =
     React.useState<ActionLoadingState>(INITIAL_LOADING);
+  const [activeNodeAction, setActiveNodeAction] =
+    React.useState<ActiveNodeAction | null>(null);
 
   const [activeTab, setActiveTabState] = React.useState<AppTab>("playground");
   const [hasUnreadDividendTick, setHasUnreadDividendTick] =
     React.useState<boolean>(false);
 
   const activeTabRef = React.useRef<AppTab>(activeTab);
+  const walletSessionRef = React.useRef(walletSession);
+  const sessionGenRef = React.useRef<number>(0);
+  const inFlightRef = React.useRef<Set<string>>(new Set());
+
   React.useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
+
+  React.useEffect(() => {
+    walletSessionRef.current = walletSession;
+  }, [walletSession]);
 
   // Smooth 0.1s clock driven strictly inside the interval callback while an escrow deadline is active
   React.useEffect(() => {
@@ -234,25 +282,82 @@ export function Compute402Provider({
     }
   }, []);
 
-  const toggleDemoSession = React.useCallback(() => {
-    setWalletSession((prev) => {
-      const nextDemo = !prev.isDemoSession;
-      if (nextDemo) {
-        toast.success("Demo Session active — instant signing");
-        return { isDemoSession: true, isConnected: true };
-      }
-      toast.info("Standard wallet mode");
-      return { isDemoSession: false, isConnected: false };
-    });
+  const enableDemoSession = React.useCallback(() => {
+    const next = {
+      isDemoSession: true,
+      isConnected: true,
+      browserAddress: walletSessionRef.current.browserAddress,
+    };
+    walletSessionRef.current = next;
+    setWalletSession(next);
+    if (!isMockMode) {
+      liveAdapterInstance.configureSigner({
+        useDemoSession: true,
+        browserAddress: next.browserAddress,
+      });
+      void compute402Adapter
+        .getInitialSnapshot()
+        .then((snap) => {
+          setNodes(snap.nodes);
+          setBaseWallet(snap.wallet);
+          setStats(snap.stats);
+        })
+        .catch(() => null);
+    }
+    toast.success("Demo Session active — instant signing");
   }, []);
 
-  const toggleConnectWallet = React.useCallback(() => {
-    setWalletSession((prev) => {
-      if (prev.isDemoSession) {
-        toast.info("Demo Session active — instant signing");
-        return prev;
-      }
+  const toggleDemoSession = React.useCallback(() => {
+    const prev = walletSessionRef.current;
+    const nextDemo = !prev.isDemoSession;
+    const next = nextDemo
+      ? {
+          isDemoSession: true,
+          isConnected: true,
+          browserAddress: prev.browserAddress,
+        }
+      : {
+          isDemoSession: false,
+          isConnected: Boolean(prev.browserAddress),
+          browserAddress: prev.browserAddress,
+        };
+    walletSessionRef.current = next;
+    setWalletSession(next);
+
+    if (!isMockMode) {
+      liveAdapterInstance.configureSigner({
+        useDemoSession: next.isDemoSession,
+        browserAddress: next.browserAddress,
+      });
+      void compute402Adapter
+        .getInitialSnapshot()
+        .then((snap) => {
+          setNodes(snap.nodes);
+          setBaseWallet(snap.wallet);
+          setStats(snap.stats);
+        })
+        .catch(() => null);
+    }
+
+    if (nextDemo) {
+      toast.success("Demo Session active — instant signing");
+    } else {
+      toast.info("Standard wallet mode");
+    }
+  }, []);
+
+  const toggleConnectWallet = React.useCallback(async () => {
+    const prev = walletSessionRef.current;
+    if (prev.isDemoSession) {
+      toast.info("Demo Session active — instant signing");
+      return;
+    }
+
+    if (isMockMode) {
       const nextConnected = !prev.isConnected;
+      const next = { ...prev, isConnected: nextConnected };
+      walletSessionRef.current = next;
+      setWalletSession(next);
       if (nextConnected) {
         toast.success("Wallet connected", {
           description: "Avalanche Fuji (43113) session ready.",
@@ -260,13 +365,75 @@ export function Compute402Provider({
       } else {
         toast.info("Wallet disconnected");
       }
-      return { ...prev, isConnected: nextConnected };
-    });
+      return;
+    }
+
+    // Live Mode: real MetaMask / Core Wallet connect + Fuji 0xa869 auto-switch
+    if (prev.isConnected) {
+      const next = {
+        isDemoSession: false,
+        isConnected: false,
+        browserAddress: null,
+      };
+      walletSessionRef.current = next;
+      setWalletSession(next);
+      liveAdapterInstance.configureSigner({
+        useDemoSession: false,
+        browserAddress: null,
+      });
+      toast.info("Wallet disconnected");
+      return;
+    }
+
+    try {
+      const address = await connectFujiWallet();
+      const next = {
+        isDemoSession: false,
+        isConnected: true,
+        browserAddress: address,
+      };
+      walletSessionRef.current = next;
+      setWalletSession(next);
+      liveAdapterInstance.configureSigner({
+        useDemoSession: false,
+        browserAddress: address,
+      });
+      const snapshot = await compute402Adapter.getInitialSnapshot();
+      setNodes(snapshot.nodes);
+      setBaseWallet(snapshot.wallet);
+      setStats(snapshot.stats);
+      toast.success("Fuji Wallet connected", {
+        description: `${address.slice(0, 6)}...${address.slice(-4)} on Avalanche Fuji`,
+      });
+    } catch (error) {
+      toast.error("Wallet connection failed", {
+        description: normalizeWeb3Error(error),
+      });
+    }
   }, []);
+
+  const ensureSignerReady = React.useCallback((): boolean => {
+    const session = walletSessionRef.current;
+    if (session.isDemoSession || session.isConnected) {
+      return true;
+    }
+    toast.warning("Wallet disconnected", {
+      description: "Enable Demo Session or connect wallet in top-right",
+      action: {
+        label: "Enable Demo",
+        onClick: () => enableDemoSession(),
+      },
+    });
+    return false;
+  }, [enableDemoSession]);
 
   const wallet = React.useMemo<UserWalletState>(
     () => ({
       ...baseWallet,
+      address:
+        !walletSession.isDemoSession && walletSession.browserAddress
+          ? walletSession.browserAddress
+          : baseWallet.address,
       isDemoSession: walletSession.isDemoSession,
       isConnected: walletSession.isConnected,
     }),
@@ -304,10 +471,14 @@ export function Compute402Provider({
   );
 
   const executePrompt = React.useCallback(
-    async (prompt: string) => {
+    async (prompt: string): Promise<boolean> => {
       const trimmed = prompt.trim();
-      if (!trimmed) return;
+      if (!trimmed) return false;
+      if (inFlightRef.current.has("prompt")) return false;
+      if (!ensureSignerReady()) return false;
 
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("prompt");
       setActionLoading("prompt", true);
       setStreamingText("");
       setSteps(createIdleSteps());
@@ -326,6 +497,7 @@ export function Compute402Provider({
       try {
         const result = await compute402Adapter.executePrompt(trimmed, {
           onStep: (event) => {
+            if (opGen !== sessionGenRef.current) return;
             setSteps((prev) => ({
               ...prev,
               [event.step]: {
@@ -336,12 +508,15 @@ export function Compute402Provider({
             setActiveStepSummary(event.summary);
           },
           onToken: (_token, fullText) => {
+            if (opGen !== sessionGenRef.current) return;
             setStreamingText(fullText);
           },
           onSnapshot: (snapshot) => {
+            if (opGen !== sessionGenRef.current) return;
             applySnapshot(snapshot);
           },
           onEscrowTick: (countdown) => {
+            if (opGen !== sessionGenRef.current) return;
             setEscrowCountdown(countdown);
             if (countdown?.active) {
               const now = Date.now();
@@ -363,6 +538,7 @@ export function Compute402Provider({
             failedOverFrom,
             dividendTickUsdc,
           }) => {
+            if (opGen !== sessionGenRef.current) return;
             setLastReceiptMeta((prev) => ({
               ...prev,
               settlementTxHash: txHash,
@@ -370,8 +546,14 @@ export function Compute402Provider({
               failedOverFrom,
               dividendTickUsdc,
             }));
-            if (dividendTickUsdc > 0 && activeTabRef.current !== "market") {
-              setHasUnreadDividendTick(true);
+            if (dividendTickUsdc > 0) {
+              setLastDividendEvent({ delta: dividendTickUsdc, at: Date.now() });
+              setActProgress((prev) => ({ ...prev, act1Done: true }));
+              if (activeTabRef.current !== "market") {
+                setHasUnreadDividendTick(true);
+              }
+            } else if (!failedOverFrom) {
+              setActProgress((prev) => ({ ...prev, act1Done: true }));
             }
             const title = failedOverFrom
               ? "Auto-Switched to Backup GPU"
@@ -384,45 +566,58 @@ export function Compute402Provider({
             showTxToast("success", title, subtitle, txHash);
           },
           onRefund: ({ nodeName, amountUsdc, txHash, snapshot }) => {
+            if (opGen !== sessionGenRef.current) return;
             applySnapshot(snapshot);
             setLastReceiptMeta((prev) => ({
               ...prev,
               refundTxHash: txHash,
             }));
+            setActProgress((prev) => ({ ...prev, act2Done: true }));
             setActiveStepSummary("Auto-refunded $0.002 USDC");
             showTxToast(
               "info",
-              "Escrow Auto-Refunded",
+              "Escrow 100% Refunded",
               `${formatUsdc(amountUsdc, 4)} USDC returned from ${nodeName}`,
               txHash
             );
           },
         });
 
+        if (opGen !== sessionGenRef.current) return false;
         setStreamingText("");
         setMessages((prev) => [...prev, result.assistantMessage]);
         applySnapshot(result.snapshot);
+        return true;
       } catch (error) {
+        if (opGen !== sessionGenRef.current) return false;
         const message =
           error instanceof Error ? error.message : "Prompt execution failed.";
         if (message !== "Demo session was reset.") {
           toast.error("Prompt failed", { description: message });
         }
+        return false;
       } finally {
-        setActionLoading("prompt", false);
+        inFlightRef.current.delete("prompt");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("prompt", false);
+        }
       }
     },
-    [applySnapshot, setActionLoading]
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const setNodeLoadShedding = React.useCallback(
     async (nodeId: string, killed: boolean) => {
+      if (inFlightRef.current.has(`toggle:${nodeId}`)) return;
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add(`toggle:${nodeId}`);
       setActionLoading("toggleNode", true);
       try {
         const snapshot = await compute402Adapter.setNodeLoadShedding(
           nodeId,
           killed
         );
+        if (opGen !== sessionGenRef.current) return;
         applySnapshot(snapshot);
         const target = snapshot.nodes.find((n) => n.id === nodeId);
         if (killed) {
@@ -437,21 +632,74 @@ export function Compute402Provider({
           });
         }
       } catch (error) {
+        if (opGen !== sessionGenRef.current) return;
         toast.error("Could not update node power", {
           description: error instanceof Error ? error.message : "Unknown error",
         });
       } finally {
-        setActionLoading("toggleNode", false);
+        inFlightRef.current.delete(`toggle:${nodeId}`);
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("toggleNode", false);
+        }
       }
     },
     [applySnapshot, setActionLoading]
   );
 
+  const triggerSimulatedFailure = React.useCallback(
+    async (nodeId: string) => {
+      const lockKey = `timeout:${nodeId}`;
+      if (inFlightRef.current.has(lockKey)) return;
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add(lockKey);
+      setActiveNodeAction({ nodeId, action: "timeout" });
+      try {
+        const snapshot =
+          await compute402Adapter.triggerSimulatedFailure(nodeId);
+        if (opGen !== sessionGenRef.current) return;
+        applySnapshot(snapshot);
+        const target = snapshot.nodes.find((n) => n.id === nodeId);
+        if (target) {
+          if (target.consecutiveFailures >= target.maxFailures) {
+            toast.warning("3/3 Failures — Slash Bond Unlocked", {
+              description: `${target.name} missed 3 consecutive prompts. Bond slashing is now active.`,
+            });
+          } else {
+            toast.warning("Node Timeout Recorded", {
+              description: `${target.name} recorded ${target.consecutiveFailures}/${target.maxFailures} consecutive failures.`,
+            });
+          }
+        }
+      } catch (error) {
+        if (opGen !== sessionGenRef.current) return;
+        const message =
+          error instanceof Error ? error.message : "Unknown error";
+        if (message !== "Demo session was reset.") {
+          toast.error("Could not record timeout", { description: message });
+        }
+      } finally {
+        inFlightRef.current.delete(lockKey);
+        if (opGen === sessionGenRef.current) {
+          setActiveNodeAction(null);
+        }
+      }
+    },
+    [applySnapshot]
+  );
+
   const buyShares = React.useCallback(
-    async (nodeId: string, amountUsdc: number) => {
+    async (nodeId: string, amountUsdc: number): Promise<boolean> => {
+      const lockKey = `buy:${nodeId}`;
+      if (inFlightRef.current.has(lockKey)) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add(lockKey);
       setActionLoading("buyShares", true);
+      setActiveNodeAction({ nodeId, action: "buy" });
       try {
         const result = await compute402Adapter.buyShares(nodeId, amountUsdc);
+        if (opGen !== sessionGenRef.current) return false;
         applySnapshot(result.snapshot);
         showTxToast(
           "success",
@@ -459,46 +707,78 @@ export function Compute402Provider({
           result.summary,
           result.txHash
         );
+        return true;
       } catch (error) {
-        toast.error("Share purchase failed", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
+        if (opGen !== sessionGenRef.current) return false;
+        const message =
+          error instanceof Error ? error.message : "Unknown error";
+        if (message !== "Demo session was reset.") {
+          toast.error("Share purchase failed", { description: message });
+        }
+        return false;
       } finally {
-        setActionLoading("buyShares", false);
+        inFlightRef.current.delete(lockKey);
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("buyShares", false);
+          setActiveNodeAction(null);
+        }
       }
     },
-    [applySnapshot, setActionLoading]
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const claimDividends = React.useCallback(
-    async (nodeId?: string) => {
+    async (nodeId?: string): Promise<boolean> => {
+      if (inFlightRef.current.has("claim")) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("claim");
       setActionLoading("claimDividends", true);
       try {
         const result = await compute402Adapter.claimDividends(nodeId);
+        if (opGen !== sessionGenRef.current) return false;
         applySnapshot(result.snapshot);
         setHasUnreadDividendTick(false);
+        setLastDividendEvent(null);
         showTxToast(
           "success",
           "Dividends Claimed to Wallet",
           `${formatUsdc(result.claimedUsdc, 4)} USDC added to balance`,
           result.txHash
         );
+        return true;
       } catch (error) {
-        toast.error("Claim failed", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
+        if (opGen !== sessionGenRef.current) return false;
+        const message =
+          error instanceof Error ? error.message : "Unknown error";
+        if (message !== "Demo session was reset.") {
+          toast.error("Claim failed", { description: message });
+        }
+        return false;
       } finally {
-        setActionLoading("claimDividends", false);
+        inFlightRef.current.delete("claim");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("claimDividends", false);
+        }
       }
     },
-    [applySnapshot, setActionLoading]
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const slashNode = React.useCallback(
-    async (nodeId: string) => {
+    async (nodeId: string): Promise<boolean> => {
+      const lockKey = `slash:${nodeId}`;
+      if (inFlightRef.current.has(lockKey)) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add(lockKey);
       setActionLoading("slashNode", true);
+      setActiveNodeAction({ nodeId, action: "slash" });
       try {
         const result = await compute402Adapter.slashNode(nodeId);
+        if (opGen !== sessionGenRef.current) return false;
         applySnapshot(result.snapshot);
         showTxToast(
           "warning",
@@ -506,87 +786,141 @@ export function Compute402Provider({
           `${formatAvax(result.slashedAvax)} redistributed to shareholders`,
           result.txHash
         );
+        return true;
       } catch (error) {
-        toast.error("Slashing unavailable", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
+        if (opGen !== sessionGenRef.current) return false;
+        const message =
+          error instanceof Error ? error.message : "Unknown error";
+        if (message !== "Demo session was reset.") {
+          toast.error("Slashing unavailable", { description: message });
+        }
+        return false;
       } finally {
-        setActionLoading("slashNode", false);
+        inFlightRef.current.delete(lockKey);
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("slashNode", false);
+          setActiveNodeAction(null);
+        }
       }
     },
-    [applySnapshot, setActionLoading]
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const clawbackUnvested = React.useCallback(
-    async (nodeId: string) => {
+    async (nodeId: string): Promise<boolean> => {
+      const lockKey = `clawback:${nodeId}`;
+      if (inFlightRef.current.has(lockKey)) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add(lockKey);
       setActionLoading("clawback", true);
+      setActiveNodeAction({ nodeId, action: "clawback" });
       try {
         const result = await compute402Adapter.clawbackUnvested(nodeId);
+        if (opGen !== sessionGenRef.current) return false;
         applySnapshot(result.snapshot);
+        setActProgress((prev) => ({ ...prev, act3Done: true }));
         showTxToast(
           "success",
           "Unvested Capital Recovered",
           result.summary,
           result.txHash
         );
+        return true;
       } catch (error) {
-        toast.error("Clawback failed", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
+        if (opGen !== sessionGenRef.current) return false;
+        const message =
+          error instanceof Error ? error.message : "Unknown error";
+        if (message !== "Demo session was reset.") {
+          toast.error("Clawback failed", { description: message });
+        }
+        return false;
       } finally {
-        setActionLoading("clawback", false);
+        inFlightRef.current.delete(lockKey);
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("clawback", false);
+          setActiveNodeAction(null);
+        }
       }
     },
-    [applySnapshot, setActionLoading]
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const registerNode = React.useCallback(
-    async (input: RegisterNodeInput) => {
+    async (input: RegisterNodeInput): Promise<boolean> => {
+      if (inFlightRef.current.has("register")) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("register");
       setActionLoading("registerNode", true);
       try {
         const result = await compute402Adapter.registerNode(input);
+        if (opGen !== sessionGenRef.current) return false;
         applySnapshot(result.snapshot);
+        setActProgress((prev) => ({ ...prev, act4Done: true }));
         showTxToast(
           "success",
           "GPU Node Live on Fuji",
           result.summary,
           result.txHash
         );
+        return true;
       } catch (error) {
-        toast.error("Registration failed", {
-          description: error instanceof Error ? error.message : "Unknown error",
-        });
+        if (opGen !== sessionGenRef.current) return false;
+        const message =
+          error instanceof Error ? error.message : "Unknown error";
+        if (message !== "Demo session was reset.") {
+          toast.error("Registration failed", { description: message });
+        }
+        return false;
       } finally {
-        setActionLoading("registerNode", false);
+        inFlightRef.current.delete("register");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("registerNode", false);
+        }
       }
     },
-    [applySnapshot, setActionLoading]
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const resetDemo = React.useCallback(async () => {
-    setActionLoading("reset", true);
+    if (inFlightRef.current.has("reset")) return;
+    inFlightRef.current.clear();
+    inFlightRef.current.add("reset");
+    sessionGenRef.current += 1;
+    setLoading({ ...INITIAL_LOADING, reset: true });
+    setActiveNodeAction(null);
+
     try {
       const snapshot = await compute402Adapter.resetDemo();
       applySnapshot(snapshot);
-      setWalletSession({
+      const restoredSession = {
         isDemoSession: snapshot.wallet.isDemoSession,
         isConnected: snapshot.wallet.isConnected,
-      });
+        browserAddress: walletSessionRef.current.browserAddress,
+      };
+      walletSessionRef.current = restoredSession;
+      setWalletSession(restoredSession);
       setMessages([]);
       setStreamingText("");
       setSteps(createIdleSteps());
       setEscrowCountdown(null);
       setEscrowDeadlineMs(null);
       setLastReceiptMeta(INITIAL_RECEIPT_META);
+      setLastDividendEvent(null);
+      setActProgress(INITIAL_ACT_PROGRESS);
       setHasUnreadDividendTick(false);
       setActiveStepSummary("Protected by 8s Escrow");
       toast.info("Demo Session Reset", {
         description: "Restored $25.00 USDC, 3 healthy GPUs, and initial shares.",
       });
     } finally {
-      setActionLoading("reset", false);
+      inFlightRef.current.delete("reset");
+      setLoading(INITIAL_LOADING);
     }
-  }, [applySnapshot, setActionLoading]);
+  }, [applySnapshot]);
 
   const value = React.useMemo<Compute402ContextValue>(
     () => ({
@@ -600,7 +934,10 @@ export function Compute402Provider({
       escrowCountdown,
       escrowRemainingSec,
       lastReceiptMeta,
+      lastDividendEvent,
+      actProgress,
       loading,
+      activeNodeAction,
       isMockMode,
       activeTab,
       hasUnreadDividendTick,
@@ -609,6 +946,7 @@ export function Compute402Provider({
       toggleConnectWallet,
       executePrompt,
       setNodeLoadShedding,
+      triggerSimulatedFailure,
       buyShares,
       claimDividends,
       slashNode,
@@ -627,7 +965,10 @@ export function Compute402Provider({
       escrowCountdown,
       escrowRemainingSec,
       lastReceiptMeta,
+      lastDividendEvent,
+      actProgress,
       loading,
+      activeNodeAction,
       activeTab,
       hasUnreadDividendTick,
       setActiveTab,
@@ -635,6 +976,7 @@ export function Compute402Provider({
       toggleConnectWallet,
       executePrompt,
       setNodeLoadShedding,
+      triggerSimulatedFailure,
       buyShares,
       claimDividends,
       slashNode,

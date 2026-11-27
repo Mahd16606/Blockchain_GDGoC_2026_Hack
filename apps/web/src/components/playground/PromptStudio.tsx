@@ -107,7 +107,7 @@ export function PromptStudio() {
             <h2 className="mt-4 text-lg font-semibold tracking-tight text-[#FAFAFA]">
               Pay-per-prompt AI on Avalanche
             </h2>
-            <p className="mt-1.5 text-sm text-[#71717A]">
+            <p className="mt-1.5 text-sm text-[#A1A1AA]">
               Protected by 8s Fuji Escrow
             </p>
           </div>

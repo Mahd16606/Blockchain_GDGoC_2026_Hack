@@ -24,6 +24,7 @@ export function WalletPopover() {
   const {
     wallet,
     loading,
+    isMockMode,
     toggleDemoSession,
     toggleConnectWallet,
     resetDemo,
@@ -116,14 +117,14 @@ export function WalletPopover() {
         {/* Balance Card */}
         <div className="rounded-xl border border-[#27272A] bg-[#09090B] p-3.5 space-y-3">
           <div>
-            <span className="text-[11px] font-medium text-[#71717A]">
+            <span className="text-[11px] font-medium text-[#A1A1AA]">
               Available Balance
             </span>
             <div className="mt-1 flex items-baseline gap-1.5">
               <span className="text-2xl font-semibold tracking-tight text-[#FAFAFA] tabular">
                 {formatUsdc(wallet.usdcBalance, 2)}
               </span>
-              <span className="text-xs font-medium text-[#71717A]">USDC</span>
+              <span className="text-xs font-medium text-[#A1A1AA]">USDC</span>
             </div>
           </div>
 
@@ -143,7 +144,7 @@ export function WalletPopover() {
             <p className="text-xs font-medium text-[#FAFAFA]">
               Demo Agent Session
             </p>
-            <p className="text-[11px] text-[#71717A]">
+            <p className="text-[11px] text-[#A1A1AA]">
               Instant 1-click signing
             </p>
           </div>
@@ -164,7 +165,7 @@ export function WalletPopover() {
           size="md"
           className="w-full"
           disabled={wallet.isDemoSession}
-          onClick={toggleConnectWallet}
+          onClick={() => void toggleConnectWallet()}
         >
           <Wallet className="h-4 w-4" />
           {wallet.isDemoSession
@@ -174,17 +175,30 @@ export function WalletPopover() {
               : "Connect MetaMask / Core"}
         </Button>
 
-        {/* Footer Reset */}
-        <div className="border-t border-[#27272A] pt-3">
+        {/* Footer Reset + Subtle Mode Indicator */}
+        <div className="space-y-2 border-t border-[#27272A] pt-3">
           <button
             type="button"
             disabled={loading.reset}
             onClick={handleReset}
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs text-[#71717A] transition-colors hover:bg-[#18181B] hover:text-[#FAFAFA] disabled:opacity-45 cursor-pointer"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs text-[#A1A1AA] transition-colors hover:bg-[#18181B] hover:text-[#FAFAFA] disabled:opacity-45 cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Reset Demo State</span>
           </button>
+
+          <div className="flex items-center justify-center gap-1.5 font-mono text-[10px]">
+            <span
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                isMockMode ? "bg-[#F59E0B]" : "bg-[#10B981]"
+              )}
+              aria-hidden="true"
+            />
+            <span className={isMockMode ? "text-[#F59E0B]" : "text-[#10B981]"}>
+              {isMockMode ? "Mode: Mock Simulator" : "Mode: Live Fuji"}
+            </span>
+          </div>
         </div>
       </PopoverContent>
     </Popover>

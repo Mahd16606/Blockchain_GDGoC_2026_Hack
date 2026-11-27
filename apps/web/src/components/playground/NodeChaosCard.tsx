@@ -70,10 +70,10 @@ export function NodeChaosCard() {
         {isSlashed ? (
           <div className="flex w-full items-center justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold text-[#A1A1AA]">
+              <p className="text-xs font-semibold text-[#FAFAFA]">
                 Node A slashed — routed to Node B
               </p>
-              <p className="text-[11px] text-[#71717A]">
+              <p className="text-[11px] text-[#A1A1AA]">
                 Reset Demo State in Wallet to restore Node A
               </p>
             </div>
@@ -92,8 +92,8 @@ export function NodeChaosCard() {
               </p>
               <p
                 className={cn(
-                  "text-[11px] transition-colors",
-                  isKilled ? "text-[#F43F5E]" : "text-[#71717A]"
+                  "text-[11px] transition-colors duration-200",
+                  isKilled ? "text-[#F43F5E]" : "text-[#A1A1AA]"
                 )}
               >
                 {isKilled

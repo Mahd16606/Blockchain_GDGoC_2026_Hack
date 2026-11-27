@@ -648,11 +648,38 @@ class MockCompute402Adapter implements ICompute402Adapter {
     return this.getSnapshot();
   }
 
+  async triggerSimulatedFailure(nodeId: string): Promise<Compute402Snapshot> {
+    const runGen = this.generation;
+    await sleep(160);
+    if (runGen !== this.generation) {
+      throw new Error("Demo session was reset.");
+    }
+    const node = this.state.nodes.find((n) => n.id === nodeId);
+    if (!node) {
+      throw new Error(`Node ${nodeId} not found.`);
+    }
+    if (node.status === "slashed") {
+      return this.getSnapshot();
+    }
+
+    node.consecutiveFailures = Math.min(
+      node.maxFailures,
+      node.consecutiveFailures + 1
+    );
+    node.status = node.isKilled ? "offline" : "degraded";
+    this.recomputeActiveNodes();
+    return this.getSnapshot();
+  }
+
   async buyShares(
     nodeId: string,
     amountUsdc: number
   ): Promise<TxActionResult> {
+    const runGen = this.generation;
     await sleep(320);
+    if (runGen !== this.generation) {
+      throw new Error("Demo session was reset.");
+    }
     const node = this.state.nodes.find((n) => n.id === nodeId);
     if (!node) {
       throw new Error(`Node ${nodeId} not found.`);
@@ -692,7 +719,11 @@ class MockCompute402Adapter implements ICompute402Adapter {
   async claimDividends(
     nodeId?: string
   ): Promise<TxActionResult & { claimedUsdc: number }> {
+    const runGen = this.generation;
     await sleep(320);
+    if (runGen !== this.generation) {
+      throw new Error("Demo session was reset.");
+    }
     let claimedUsdc = 0;
 
     if (nodeId) {
@@ -733,7 +764,11 @@ class MockCompute402Adapter implements ICompute402Adapter {
   async slashNode(
     nodeId: string
   ): Promise<TxActionResult & { slashedAvax: number }> {
+    const runGen = this.generation;
     await sleep(380);
+    if (runGen !== this.generation) {
+      throw new Error("Demo session was reset.");
+    }
     const node = this.state.nodes.find((n) => n.id === nodeId);
     if (!node) {
       throw new Error(`Node ${nodeId} not found.`);
@@ -748,6 +783,7 @@ class MockCompute402Adapter implements ICompute402Adapter {
     }
 
     const slashedAvax = node.lockedBondAvax;
+    node.slashedBondAvax = slashedAvax;
     node.lockedBondAvax = 0;
     node.status = "slashed";
     node.isKilled = true;
@@ -772,19 +808,24 @@ class MockCompute402Adapter implements ICompute402Adapter {
   async clawbackUnvested(
     nodeId: string
   ): Promise<TxActionResult & { recoveredUsdc: number }> {
+    const runGen = this.generation;
     await sleep(360);
+    if (runGen !== this.generation) {
+      throw new Error("Demo session was reset.");
+    }
     const node = this.state.nodes.find((n) => n.id === nodeId);
     if (!node) {
       throw new Error(`Node ${nodeId} not found.`);
     }
-    if (node.unvestedUsdc <= 0) {
+    if (node.clawedBack || node.unvestedUsdc <= 0) {
       throw new Error("No unvested USDC remaining to recover.");
     }
 
     const recoveredUsdc = node.unvestedUsdc;
     node.unvestedUsdc = 0;
+    node.clawedBack = true;
 
-    // Return user's proportional recovery share (or demo equity amount) cleanly
+    // Burn user shares for the slashed node and refund their unvested equity to USDC balance
     const pos = this.state.wallet.positions[nodeId];
     const userRecovery = pos ? Math.min(pos.equityUsdc, recoveredUsdc) : 0;
     if (userRecovery > 0) {
@@ -793,13 +834,21 @@ class MockCompute402Adapter implements ICompute402Adapter {
         4
       );
     }
+    if (pos) {
+      pos.shares = 0;
+      pos.equityUsdc = 0;
+      this.recomputeWalletTotals();
+    }
 
     this.state.stats.totalFujiTxs += 1;
     const txHash = generateMockTxHash();
     return {
       txHash,
       recoveredUsdc,
-      summary: `Recovered $${recoveredUsdc.toFixed(2)} unvested USDC`,
+      summary:
+        userRecovery > 0
+          ? `Refunded $${userRecovery.toFixed(2)} stake from $${recoveredUsdc.toFixed(0)} unvested pool`
+          : `Recovered $${recoveredUsdc.toFixed(2)} unvested USDC`,
       snapshot: this.getSnapshot(),
     };
   }
@@ -807,7 +856,11 @@ class MockCompute402Adapter implements ICompute402Adapter {
   async registerNode(
     input: RegisterNodeInput
   ): Promise<TxActionResult & { node: GpuNode }> {
+    const runGen = this.generation;
     await sleep(420);
+    if (runGen !== this.generation) {
+      throw new Error("Demo session was reset.");
+    }
     if (this.state.wallet.avaxBalance < NODE_BOND_AVAX) {
       throw new Error(`Need at least ${NODE_BOND_AVAX.toFixed(1)} AVAX for operator bond.`);
     }
