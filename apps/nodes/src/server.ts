@@ -8,10 +8,24 @@ import { keccak256, toBytes } from "viem";
 
 const app = express();
 app.use(cors({
-  origin: config.frontEndUrl ? [config.frontEndUrl] : true,
-  methods: ["GET", "POST", "OPTIONS"]
+  origin: "*",
+  methods: ["GET", "POST", "OPTIONS"],
+  exposedHeaders: ["PAYMENT-REQUIRED", "X-Payment-TxHash", "X-Escrow-RequestId"]
 }));
 app.use(express.json());
+app.get("/", (_req, res) => {
+  res.json({
+    name: "Compute402 GPU Node API",
+    status: "ok",
+    chainId: config.chainId,
+    endpoints: {
+      health: "/api/health",
+      nodes: "/api/nodes",
+      traceStream: "/api/trace/stream",
+      agentInference: "POST /api/agent/infer"
+    }
+  });
+});
 app.use(router);
 
 setInterval(() => {

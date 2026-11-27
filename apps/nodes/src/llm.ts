@@ -7,7 +7,7 @@ export async function runInference(prompt: string): Promise<string> {
         method: "POST",
         headers: { "Authorization": `Bearer ${config.groqApiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "llama-3.1-8b-instant",
+          model: process.env.GROQ_MODEL || "openai/gpt-oss-20b",
           messages: [{ role: "user", content: prompt }],
           temperature: 0.2
         })
