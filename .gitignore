@@ -30,6 +30,12 @@ typechain-types/
 
 # Logs
 *.log
+
+# Foundry dependencies & artifacts
+contracts/lib/
+contracts/broadcast/
+contracts/lcov.info
+
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
