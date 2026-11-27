@@ -1,0 +1,12 @@
+{
+  "name": "@compute402/nodes",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "echo 'Start Node A (Kill-Switch) & Node B servers'"
+  },
+  "dependencies": {
+    "@compute402/types": "workspace:*",
+    "@compute402/sdk": "workspace:*"
+  }
+}

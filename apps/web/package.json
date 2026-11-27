@@ -1,0 +1,13 @@
+{
+  "name": "@compute402/web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev"
+  },
+  "dependencies": {
+    "@compute402/types": "workspace:*",
+    "@compute402/web3": "workspace:*",
+    "@compute402/sdk": "workspace:*"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "@compute402/sdk",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./src/index.ts",
+  "dependencies": {
+    "@compute402/types": "workspace:*"
+  }
+}
