@@ -7,3 +7,9 @@ artifacts
 .env
 .env.local
 *.log
+
+# Foundry dependencies & artifacts
+contracts/lib/
+contracts/broadcast/
+contracts/lcov.info
+
