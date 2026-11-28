@@ -2,38 +2,14 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight } from "lucide-react";
 import { BlockchainBackground } from "@/components/landing/BlockchainBackground";
-import { JudgesView } from "@/components/landing/JudgesView";
-import {
-  type LandingAudience,
-  LandingHero,
-} from "@/components/landing/LandingHero";
+import { InteractiveDemoSection } from "@/components/landing/InteractiveDemoSection";
+import { LandingHero } from "@/components/landing/LandingHero";
 import { LandingNav } from "@/components/landing/LandingNav";
-import { UsersView } from "@/components/landing/UsersView";
+import { ValueComparisonSection } from "@/components/landing/ValueComparisonSection";
 
-function LandingContent() {
-  const searchParams = useSearchParams();
-  const initialView: LandingAudience =
-    searchParams.get("view") === "users" ? "users" : "judges";
-
-  const [audience, setAudience] = React.useState<LandingAudience>(initialView);
-
-  const handleSelectAudience = React.useCallback((next: LandingAudience) => {
-    setAudience(next);
-    if (typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      if (next === "users") {
-        url.searchParams.set("view", "users");
-      } else {
-        url.searchParams.delete("view");
-      }
-      window.history.replaceState(null, "", url.toString());
-    }
-  }, []);
-
+export default function LandingPage() {
   return (
     <div className="relative min-h-screen overflow-x-clip bg-[#09090B] text-[#FAFAFA]">
       <BlockchainBackground />
@@ -42,36 +18,21 @@ function LandingContent() {
         <LandingNav />
 
         <main className="flex-1">
-          <LandingHero
-            audience={audience}
-            onSelectAudience={handleSelectAudience}
-          />
+          {/* Sections 1 & 2: 1-Line Problem + 1-Line Solution Hero */}
+          <LandingHero />
 
-          <div className="mx-auto w-full max-w-6xl px-6 pb-16">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={audience}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-              >
-                {audience === "judges" ? <JudgesView /> : <UsersView />}
-              </motion.div>
-            </AnimatePresence>
+          {/* Section 3: Interactive "How It Works" Live Demo */}
+          <InteractiveDemoSection />
 
-            {/* Compact Closing CTA Banner */}
-            <section className="mt-12 rounded-2xl border border-[#27272A] bg-[#111114]/90 px-6 py-8 text-center backdrop-blur-[2px] sm:px-10 sm:py-10">
-              <h2 className="text-2xl font-semibold tracking-tight text-[#FAFAFA] sm:text-3xl">
-                Ready to see it live on Avalanche Fuji?
+          {/* Section 4: Why Avalanche Profits & Why Users Pay Less */}
+          <ValueComparisonSection />
+
+          {/* Compact Closing CTA Banner */}
+          <section className="mx-auto w-full max-w-5xl px-6 pb-16">
+            <div className="rounded-2xl border border-[#27272A] bg-[#111114]/90 px-6 py-8 text-center backdrop-blur-[2px] sm:px-10 sm:py-10">
+              <h2 className="text-xl font-semibold tracking-tight text-[#FAFAFA] sm:text-2xl">
+                Ready to lease a GPU, run AI, or earn live USDC dividends?
               </h2>
-              <p className="mx-auto mt-2.5 max-w-xl text-sm text-[#A1A1AA] sm:text-base">
-                Try a{" "}
-                <span className="font-mono font-medium text-[#FAFAFA] tabular">
-                  $0.002
-                </span>{" "}
-                prompt, simulate load-shedding, or trade GPU shares in 10 seconds.
-              </p>
               <div className="mt-6 flex justify-center">
                 <Link
                   href="/app"
@@ -81,24 +42,14 @@ function LandingContent() {
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>
-            </section>
-          </div>
+            </div>
+          </section>
         </main>
 
         <footer className="border-t border-[#27272A]/80 bg-[#09090B]/70 py-6 text-center text-xs text-[#71717A] backdrop-blur-[2px]">
-          Compute402 • Avalanche Team1 Basecamp Pakistan (GIKI)
+          Compute402 • Hourly GPU RWA &amp; x402 Compute on Avalanche
         </footer>
       </div>
     </div>
-  );
-}
-
-export default function LandingPage() {
-  return (
-    <React.Suspense
-      fallback={<div className="min-h-screen bg-[#09090B]" />}
-    >
-      <LandingContent />
-    </React.Suspense>
   );
 }
