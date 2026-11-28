@@ -174,6 +174,7 @@ export interface Compute402ContextValue {
   terminateAndRefundLease: (leaseId: string) => Promise<boolean>;
   cancelLeaseEarly: (leaseId: string) => Promise<boolean>;
   executePrompt: (prompt: string) => Promise<boolean>;
+  cancelPrompt: () => void;
   setNodeLoadShedding: (nodeId: string, killed: boolean) => Promise<void>;
   triggerSimulatedFailure: (nodeId: string) => Promise<void>;
   buyShares: (nodeId: string, amountUsdc: number) => Promise<boolean>;
@@ -701,94 +702,110 @@ export function Compute402Provider({
       };
       setMessages((prev) => [...prev, userMsg]);
 
+      const PROMPT_TIMEOUT_MS = 65_000;
+      let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+
       try {
-        const result = await compute402Adapter.executePrompt(trimmed, {
-          onStep: (event) => {
-            if (opGen !== sessionGenRef.current) return;
-            setSteps((prev) => ({
-              ...prev,
-              [event.step]: {
-                ...event,
-                rawPayload: event.rawPayload ?? prev[event.step]?.rawPayload,
-              },
-            }));
-            setActiveStepSummary(event.summary);
-          },
-          onToken: (_token, fullText) => {
-            if (opGen !== sessionGenRef.current) return;
-            setStreamingText(fullText);
-          },
-          onSnapshot: (snapshot) => {
-            if (opGen !== sessionGenRef.current) return;
-            applySnapshot(snapshot);
-          },
-          onEscrowTick: (countdown) => {
-            if (opGen !== sessionGenRef.current) return;
-            setEscrowCountdown(countdown);
-            if (countdown?.active) {
-              const now = Date.now();
-              const expected = now + countdown.secondsLeft * 1000;
-              setCountdownNowMs(now);
-              setEscrowDeadlineMs((prev) =>
-                prev === null || Math.abs(prev - expected) > 350
-                  ? expected
-                  : prev
-              );
-            } else {
-              setEscrowDeadlineMs(null);
-            }
-          },
-          onSettlement: ({
-            nodeName,
-            costUsdc,
-            txHash,
-            failedOverFrom,
-            dividendTickUsdc,
-          }) => {
-            if (opGen !== sessionGenRef.current) return;
-            setLastReceiptMeta((prev) => ({
-              ...prev,
-              settlementTxHash: txHash,
-              settlementNodeName: nodeName,
+        const timeoutPromise = new Promise<never>((_resolve, reject) => {
+          timeoutTimer = setTimeout(() => {
+            reject(
+              new Error(
+                "Transaction timed out waiting for wallet confirmation — you can retry now."
+              )
+            );
+          }, PROMPT_TIMEOUT_MS);
+        });
+
+        const result = await Promise.race([
+          compute402Adapter.executePrompt(trimmed, {
+            onStep: (event) => {
+              if (opGen !== sessionGenRef.current) return;
+              setSteps((prev) => ({
+                ...prev,
+                [event.step]: {
+                  ...event,
+                  rawPayload: event.rawPayload ?? prev[event.step]?.rawPayload,
+                },
+              }));
+              setActiveStepSummary(event.summary);
+            },
+            onToken: (_token, fullText) => {
+              if (opGen !== sessionGenRef.current) return;
+              setStreamingText(fullText);
+            },
+            onSnapshot: (snapshot) => {
+              if (opGen !== sessionGenRef.current) return;
+              applySnapshot(snapshot);
+            },
+            onEscrowTick: (countdown) => {
+              if (opGen !== sessionGenRef.current) return;
+              setEscrowCountdown(countdown);
+              if (countdown?.active) {
+                const now = Date.now();
+                const expected = now + countdown.secondsLeft * 1000;
+                setCountdownNowMs(now);
+                setEscrowDeadlineMs((prev) =>
+                  prev === null || Math.abs(prev - expected) > 350
+                    ? expected
+                    : prev
+                );
+              } else {
+                setEscrowDeadlineMs(null);
+              }
+            },
+            onSettlement: ({
+              nodeName,
+              costUsdc,
+              txHash,
               failedOverFrom,
               dividendTickUsdc,
-            }));
-            if (dividendTickUsdc > 0) {
-              setLastDividendEvent({ delta: dividendTickUsdc, at: Date.now() });
-              setActProgress((prev) => ({ ...prev, act1Done: true }));
-              if (activeTabRef.current !== "market") {
-                setHasUnreadDividendTick(true);
+            }) => {
+              if (opGen !== sessionGenRef.current) return;
+              setLastReceiptMeta((prev) => ({
+                ...prev,
+                settlementTxHash: txHash,
+                settlementNodeName: nodeName,
+                failedOverFrom,
+                dividendTickUsdc,
+              }));
+              if (dividendTickUsdc > 0) {
+                setLastDividendEvent({ delta: dividendTickUsdc, at: Date.now() });
+                setActProgress((prev) => ({ ...prev, act1Done: true }));
+                if (activeTabRef.current !== "market") {
+                  setHasUnreadDividendTick(true);
+                }
+              } else if (!failedOverFrom) {
+                setActProgress((prev) => ({ ...prev, act1Done: true }));
               }
-            } else if (!failedOverFrom) {
-              setActProgress((prev) => ({ ...prev, act1Done: true }));
-            }
-            const title = failedOverFrom
-              ? "Auto-Switched to Backup GPU"
-              : "Prompt Settled on Fuji";
-            const dividendSuffix =
-              dividendTickUsdc > 0
-                ? ` · +${formatUsdc(dividendTickUsdc, 4)} dividends`
-                : "";
-            const subtitle = `${formatUsdc(costUsdc, 4)} USDC on ${nodeName}${dividendSuffix}`;
-            showTxToast("success", title, subtitle, txHash);
-          },
-          onRefund: ({ nodeName, amountUsdc, txHash, snapshot }) => {
-            if (opGen !== sessionGenRef.current) return;
-            applySnapshot(snapshot);
-            setLastReceiptMeta((prev) => ({
-              ...prev,
-              refundTxHash: txHash,
-            }));
-            setActProgress((prev) => ({ ...prev, act2Done: true }));
-            setActiveStepSummary("Auto-refunded $0.002 USDC");
-            showTxToast(
-              "info",
-              "Escrow 100% Refunded",
-              `${formatUsdc(amountUsdc, 4)} USDC returned from ${nodeName}`,
-              txHash
-            );
-          },
-        });
+              const title = failedOverFrom
+                ? "Auto-Switched to Backup GPU"
+                : "Prompt Settled on Fuji";
+              const dividendSuffix =
+                dividendTickUsdc > 0
+                  ? ` · +${formatUsdc(dividendTickUsdc, 4)} dividends`
+                  : "";
+              const subtitle = `${formatUsdc(costUsdc, 4)} USDC on ${nodeName}${dividendSuffix}`;
+              showTxToast("success", title, subtitle, txHash);
+            },
+            onRefund: ({ nodeName, amountUsdc, txHash, snapshot }) => {
+              if (opGen !== sessionGenRef.current) return;
+              applySnapshot(snapshot);
+              setLastReceiptMeta((prev) => ({
+                ...prev,
+                refundTxHash: txHash,
+              }));
+              setActProgress((prev) => ({ ...prev, act2Done: true }));
+              setActiveStepSummary("Auto-refunded $0.002 USDC");
+              showTxToast(
+                "info",
+                "Escrow 100% Refunded",
+                `${formatUsdc(amountUsdc, 4)} USDC returned from ${nodeName}`,
+                txHash
+              );
+            },
+          }),
+          timeoutPromise,
+        ]);
 
         if (opGen !== sessionGenRef.current) return false;
         setStreamingText("");
@@ -799,11 +816,24 @@ export function Compute402Provider({
         if (opGen !== sessionGenRef.current) return false;
         const message =
           error instanceof Error ? error.message : "Prompt execution failed.";
+        // Clear any spinner steps left in active state on failure/timeout
+        setSteps((prev) => {
+          const next = { ...prev };
+          (Object.keys(next) as X402StepId[]).forEach((key) => {
+            if (next[key].status === "active") {
+              next[key] = { ...next[key], status: "idle" };
+            }
+          });
+          return next;
+        });
+        setStreamingText("");
+        setActiveStepSummary("Protected by 8s Escrow");
         if (message !== "Demo session was reset.") {
           toast.error("Prompt failed", { description: message });
         }
         return false;
       } finally {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
         inFlightRef.current.delete("prompt");
         if (opGen === sessionGenRef.current) {
           setActionLoading("prompt", false);
@@ -812,6 +842,21 @@ export function Compute402Provider({
     },
     [applySnapshot, ensureSignerReady, setActionLoading]
   );
+
+  const cancelPrompt = React.useCallback(() => {
+    if (!inFlightRef.current.has("prompt") && !loading.prompt) return;
+    sessionGenRef.current += 1;
+    inFlightRef.current.delete("prompt");
+    setActionLoading("prompt", false);
+    setStreamingText("");
+    setSteps(createIdleSteps());
+    setEscrowCountdown(null);
+    setEscrowDeadlineMs(null);
+    setActiveStepSummary("Execution cancelled");
+    toast.info("Prompt execution stopped", {
+      description: "Pending wallet/network request was cancelled.",
+    });
+  }, [loading.prompt, setActionLoading]);
 
   const setNodeLoadShedding = React.useCallback(
     async (nodeId: string, killed: boolean) => {
@@ -1158,6 +1203,7 @@ export function Compute402Provider({
       terminateAndRefundLease,
       cancelLeaseEarly,
       executePrompt,
+      cancelPrompt,
       setNodeLoadShedding,
       triggerSimulatedFailure,
       buyShares,
@@ -1193,6 +1239,7 @@ export function Compute402Provider({
       terminateAndRefundLease,
       cancelLeaseEarly,
       executePrompt,
+      cancelPrompt,
       setNodeLoadShedding,
       triggerSimulatedFailure,
       buyShares,

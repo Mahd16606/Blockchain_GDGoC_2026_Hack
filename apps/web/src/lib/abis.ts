@@ -106,10 +106,51 @@ export const COMPUTE402_ROUTER_ABI = [
   },
   {
     type: "function",
+    name: "escrows",
+    stateMutability: "view",
+    inputs: [{ name: "requestId", type: "bytes32" }],
+    outputs: [
+      { name: "payer", type: "address" },
+      { name: "nodeId", type: "uint256" },
+      { name: "amountUsdc", type: "uint256" },
+      { name: "expiresAt", type: "uint64" },
+      { name: "status", type: "uint8" },
+    ],
+  },
+  {
+    type: "function",
     name: "refundExpired",
     stateMutability: "nonpayable",
     inputs: [{ name: "requestId", type: "bytes32" }],
     outputs: [],
+  },
+  { type: "error", name: "ZeroAddress", inputs: [] },
+  { type: "error", name: "ZeroAmount", inputs: [] },
+  { type: "error", name: "InvalidRequestId", inputs: [] },
+  { type: "error", name: "NodeNotFound", inputs: [] },
+  { type: "error", name: "NodeNotActive", inputs: [] },
+  { type: "error", name: "RequestAlreadyExists", inputs: [] },
+  { type: "error", name: "EscrowNotLocked", inputs: [] },
+  { type: "error", name: "EscrowNotExpired", inputs: [] },
+  { type: "error", name: "EmptyResponseHash", inputs: [] },
+  { type: "error", name: "InvalidDeliveryAck", inputs: [] },
+  {
+    type: "error",
+    name: "ERC20InsufficientBalance",
+    inputs: [
+      { name: "sender", type: "address" },
+      { name: "balance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ERC20InsufficientAllowance",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "allowance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
   },
 ] as const;
 
