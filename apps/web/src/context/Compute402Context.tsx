@@ -29,7 +29,7 @@ import type {
   X402StepId,
 } from "@/lib/types";
 
-export type AppTab = "lease" | "playground" | "market" | "host";
+export type AppTab = "lease" | "playground" | "market" | "host" | "docs";
 
 export interface ActionLoadingState {
   lease: boolean;

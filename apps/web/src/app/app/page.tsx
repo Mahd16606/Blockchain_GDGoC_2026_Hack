@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { DocsView } from "@/components/docs/DocsView";
 import { HostView } from "@/components/host/HostView";
 import { GpuLeaseView } from "@/components/lease/GpuLeaseView";
 import { MarketView } from "@/components/market/MarketView";
@@ -33,6 +34,7 @@ export default function WorkspacePage() {
             {activeTab === "playground" && <PlaygroundView />}
             {activeTab === "market" && <MarketView />}
             {activeTab === "host" && <HostView />}
+            {activeTab === "docs" && <DocsView />}
           </motion.div>
         </AnimatePresence>
       </main>

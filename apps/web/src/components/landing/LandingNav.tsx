@@ -2,21 +2,25 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { ArrowRight } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-const NAV_LINKS = [
-  { href: "#sandbox", label: "See it in Action" },
-  { href: "#features", label: "Features" },
-  { href: "#value", label: "Avalanche & Pricing" },
-  { href: "#faq", label: "FAQ" },
+const NAV_ANCHORS = [
+  { id: "sandbox", label: "See it in Action" },
+  { id: "features", label: "Features" },
+  { id: "value", label: "Avalanche & Pricing" },
+  { id: "faq", label: "FAQ" },
 ];
 
 export function LandingNav() {
+  const pathname = usePathname();
+  const isDocsPage = pathname === "/docs";
+
   const handleAnchorClick = React.useCallback(
-    (event: React.MouseEvent<HTMLAnchorElement>, href: string) => {
-      const id = href.replace("#", "");
+    (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
       const target = document.getElementById(id);
-      if (!target) return;
+      if (!target) return; // Allows normal navigation to /#<id> from /docs
       event.preventDefault();
       const prefersReducedMotion = window.matchMedia(
         "(prefers-reduced-motion: reduce)"
@@ -49,7 +53,7 @@ export function LandingNav() {
 
       {/* Crisp Sticky Navbar */}
       <header className="sticky top-0 z-40 h-14 border-b border-[#27272A]/80 bg-[#09090B]/90 backdrop-blur-md sm:h-16">
-        <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
+        <div className="mx-auto flex h-full w-full max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
           {/* Left: Faceted SERAC Mark + Wordmark */}
           <Link
             href="/"
@@ -82,31 +86,58 @@ export function LandingNav() {
             </span>
           </Link>
 
-          {/* Center: Clean Section Anchor Links (Desktop) */}
+          {/* Center: Clean Section Anchor Links + Docs Tab (Desktop) */}
           <nav
             aria-label="Landing page sections"
             className="hidden items-center gap-6 text-sm text-[#A1A1AA] md:flex"
           >
-            {NAV_LINKS.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                onClick={(e) => handleAnchorClick(e, item.href)}
-                className="transition-colors hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 rounded-sm"
+            {NAV_ANCHORS.map((item) => (
+              <Link
+                key={item.id}
+                href={`/#${item.id}`}
+                onClick={(e) => handleAnchorClick(e, item.id)}
+                className="rounded-sm transition-colors hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70"
               >
                 {item.label}
-              </a>
+              </Link>
             ))}
+            <Link
+              href="/docs"
+              aria-current={isDocsPage ? "page" : undefined}
+              className={cn(
+                "rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70",
+                isDocsPage
+                  ? "font-semibold text-[#FAFAFA]"
+                  : "text-[#A1A1AA] hover:text-[#FAFAFA]"
+              )}
+            >
+              Docs
+            </Link>
           </nav>
 
-          {/* Right: Primary Avalanche Red CTA */}
-          <Link
-            href="/app"
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#E84142] px-4 text-xs font-medium text-white transition-colors hover:bg-[#D63334] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:gap-2 sm:px-5 sm:text-sm"
-          >
-            <span>Login Right Now</span>
-            <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
-          </Link>
+          {/* Right: Mobile Docs Link + Primary Avalanche Red CTA */}
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/docs"
+              aria-current={isDocsPage ? "page" : undefined}
+              className={cn(
+                "inline-flex min-h-[38px] items-center rounded-full border px-3 text-xs font-medium transition-colors md:hidden",
+                isDocsPage
+                  ? "border-[#3F3F46] bg-[#18181B] text-[#FAFAFA]"
+                  : "border-[#27272A] bg-[#111114] text-[#A1A1AA] hover:text-[#FAFAFA]"
+              )}
+            >
+              Docs
+            </Link>
+
+            <Link
+              href="/app"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#E84142] px-3.5 text-xs font-medium text-white transition-colors hover:bg-[#D63334] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:gap-2 sm:px-5 sm:text-sm"
+            >
+              <span>Login Right Now</span>
+              <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </header>
     </>

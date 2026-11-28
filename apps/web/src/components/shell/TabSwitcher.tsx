@@ -16,6 +16,7 @@ const TABS: TabItem[] = [
   { id: "playground", label: "AI Chat (x402)", shortcut: "2" },
   { id: "market", label: "GPU Market", shortcut: "3" },
   { id: "host", label: "Host & SDK", shortcut: "4" },
+  { id: "docs", label: "Docs", shortcut: "5" },
 ];
 
 export function TabSwitcher({ className }: { className?: string }) {
@@ -44,6 +45,8 @@ export function TabSwitcher({ className }: { className?: string }) {
         setActiveTab("market");
       } else if (event.key === "4") {
         setActiveTab("host");
+      } else if (event.key === "5") {
+        setActiveTab("docs");
       }
     };
 
