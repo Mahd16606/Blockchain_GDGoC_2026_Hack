@@ -47,18 +47,20 @@ export function LandingHero({
 
       {/* Crisp Headline */}
       <h1 className="mt-5 text-4xl font-semibold tracking-tight text-[#FAFAFA] sm:text-5xl">
-        Pay-per-prompt AI. Own the GPUs behind it.
+        Rent RTX GPUs by the hour. Own the yield behind them.
       </h1>
 
       {/* Plain 1-sentence Subtitle */}
       <p className="mx-auto mt-4 max-w-2xl text-base leading-relaxed text-[#A1A1AA] sm:text-lg">
-        Run AI for{" "}
+        Spin up sandboxed PyTorch/Jupyter containers from{" "}
+        <span className="font-mono font-medium text-[#FAFAFA] tabular">
+          $0.25–$0.40/hr
+        </span>{" "}
+        plus{" "}
         <span className="font-mono font-medium text-[#FAFAFA] tabular">
           $0.002
         </span>{" "}
-        in USDC with zero monthly subscriptions—or buy{" "}
-        <span className="font-mono font-medium text-[#FAFAFA] tabular">$5</span>{" "}
-        GPU shares and earn live cash dividends on Avalanche.
+        x402 inference—streaming dual-yield USDC dividends to fractional GPU shareholders on Avalanche.
       </p>
 
       {/* Primary CTA Row */}

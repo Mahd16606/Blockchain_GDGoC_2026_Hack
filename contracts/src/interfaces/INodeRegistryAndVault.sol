@@ -22,4 +22,9 @@ interface INodeRegistryAndVault {
     /// @notice Records a failed inference execution for a node (may trigger slashing/deactivation).
     /// @param nodeId Identifier of the compute node.
     function recordFailure(uint256 nodeId) external;
+
+    /// @notice Returns the configured hourly GPU lease rate in 6-decimal USDC for a node.
+    /// @param nodeId Identifier of the compute node.
+    /// @return Hourly lease rate in USDC (6 decimals).
+    function getHourlyRate(uint256 nodeId) external view returns (uint256);
 }

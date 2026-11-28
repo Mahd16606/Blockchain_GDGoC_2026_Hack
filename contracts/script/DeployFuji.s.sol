@@ -5,10 +5,12 @@ import {Script, console2} from "forge-std/Script.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
 import {NodeRegistryAndVault} from "../src/NodeRegistryAndVault.sol";
 import {Compute402Router} from "../src/Compute402Router.sol";
+import {ComputeLeaseManager} from "../src/ComputeLeaseManager.sol";
 
 /// @title DeployFuji
-/// @notice Deploys `NodeRegistryAndVault` and `Compute402Router` (plus optional `MockUSDC` when `USE_TEST_USDC=true`),
-///         wires `registry.setRouter`, and writes `../packages/web3/deployments.fuji.json`.
+/// @notice Deploys `NodeRegistryAndVault`, `Compute402Router`, and `ComputeLeaseManager` (plus optional `MockUSDC`
+///         when `USE_TEST_USDC=true`), wires `registry.setRouter` + `registry.setLeaseManager`, and writes
+///         `../packages/web3/deployments.fuji.json`.
 contract DeployFuji is Script {
     /// @notice Official Circle USDC contract on Avalanche Fuji C-Chain (chainId 43113).
     address public constant OFFICIAL_FUJI_USDC = 0x5425890298aed601595a70AB815c96711a31Bc65;
@@ -18,6 +20,12 @@ contract DeployFuji is Script {
 
     /// @notice Default x402 escrow timeout window in seconds for live demos (8s).
     uint64 public constant DEFAULT_ESCROW_TTL = 8;
+
+    /// @notice Default hourly lease epoch duration in seconds for Fuji live demos (10s = 15m mainnet checkpoint).
+    uint256 public constant DEFAULT_EPOCH_DURATION = 10;
+
+    /// @notice Default heartbeat grace window in seconds for Fuji live demos (6s).
+    uint256 public constant DEFAULT_HEARTBEAT_GRACE = 6;
 
     /// @notice Canonical Avalanche Fuji deployment manifest path consumed by `/packages/web3`.
     string public constant DEPLOYMENTS_PATH = "../packages/web3/deployments.fuji.json";
@@ -29,7 +37,10 @@ contract DeployFuji is Script {
         address treasury;
         address registry;
         address router;
+        address leaseManager;
         uint64 escrowTTL;
+        uint256 epochDuration;
+        uint256 heartbeatGrace;
         uint256 minBondWei;
         address deployer;
     }
@@ -43,19 +54,23 @@ contract DeployFuji is Script {
         address treasury = vm.envOr("TREASURY_ADDRESS", deployer);
         uint256 minBond = vm.envOr("MIN_BOND", DEFAULT_MIN_BOND);
         uint64 escrowTTL = uint64(vm.envOr("ESCROW_TTL", uint256(DEFAULT_ESCROW_TTL)));
+        uint256 epochDuration = vm.envOr("EPOCH_DURATION", DEFAULT_EPOCH_DURATION);
+        uint256 heartbeatGrace = vm.envOr("HEARTBEAT_GRACE", DEFAULT_HEARTBEAT_GRACE);
 
-        result = execute(deployerKey, useTestUsdc, usdcAddr, treasury, minBond, escrowTTL, DEPLOYMENTS_PATH);
+        result = execute(
+            deployerKey,
+            useTestUsdc,
+            usdcAddr,
+            treasury,
+            minBond,
+            escrowTTL,
+            epochDuration,
+            heartbeatGrace,
+            DEPLOYMENTS_PATH
+        );
     }
 
-    /// @notice Executes the deployment, wires the router, writes the JSON manifest, and logs Snowtrace links.
-    /// @param deployerKey Private key used for `vm.startBroadcast`.
-    /// @param useTestUsdc When true, deploys and mints 10,000 `MockUSDC` to `deployer` instead of using `usdcAddr`.
-    /// @param usdcAddr Existing USDC address (used when `useTestUsdc` is false).
-    /// @param treasury Protocol treasury recipient address.
-    /// @param minBond Minimum AVAX bond in wei.
-    /// @param escrowTTL Initial router escrow timeout in seconds (`5..300`).
-    /// @param deploymentsPath Output path for the deployment JSON manifest.
-    /// @return result Deployed addresses and configuration.
+    /// @notice Backward-compatible 7-argument entrypoint using Fuji defaults for `epochDuration` (10s) and `heartbeatGrace` (6s).
     function execute(
         uint256 deployerKey,
         bool useTestUsdc,
@@ -63,6 +78,31 @@ contract DeployFuji is Script {
         address treasury,
         uint256 minBond,
         uint64 escrowTTL,
+        string memory deploymentsPath
+    ) public returns (DeployResult memory result) {
+        return execute(
+            deployerKey,
+            useTestUsdc,
+            usdcAddr,
+            treasury,
+            minBond,
+            escrowTTL,
+            DEFAULT_EPOCH_DURATION,
+            DEFAULT_HEARTBEAT_GRACE,
+            deploymentsPath
+        );
+    }
+
+    /// @notice Executes the deployment, wires router & lease manager, writes the JSON manifest, and logs Snowtrace links.
+    function execute(
+        uint256 deployerKey,
+        bool useTestUsdc,
+        address usdcAddr,
+        address treasury,
+        uint256 minBond,
+        uint64 escrowTTL,
+        uint256 epochDuration,
+        uint256 heartbeatGrace,
         string memory deploymentsPath
     ) public returns (DeployResult memory result) {
         address deployer = vm.addr(deployerKey);
@@ -76,7 +116,11 @@ contract DeployFuji is Script {
 
         NodeRegistryAndVault registry = new NodeRegistryAndVault(usdcAddr, treasury, minBond);
         Compute402Router router = new Compute402Router(usdcAddr, address(registry), treasury, escrowTTL);
+        ComputeLeaseManager leaseManager =
+            new ComputeLeaseManager(usdcAddr, address(registry), treasury, epochDuration, heartbeatGrace);
+
         registry.setRouter(address(router));
+        registry.setLeaseManager(address(leaseManager));
         vm.stopBroadcast();
 
         result = DeployResult({
@@ -85,7 +129,10 @@ contract DeployFuji is Script {
             treasury: treasury,
             registry: address(registry),
             router: address(router),
+            leaseManager: address(leaseManager),
             escrowTTL: escrowTTL,
+            epochDuration: epochDuration,
+            heartbeatGrace: heartbeatGrace,
             minBondWei: minBond,
             deployer: deployer
         });
@@ -105,7 +152,10 @@ contract DeployFuji is Script {
         vm.serializeAddress(obj, "treasury", result.treasury);
         vm.serializeAddress(obj, "registry", result.registry);
         vm.serializeAddress(obj, "router", result.router);
+        vm.serializeAddress(obj, "leaseManager", result.leaseManager);
         vm.serializeUint(obj, "escrowTTL", result.escrowTTL);
+        vm.serializeUint(obj, "epochDuration", result.epochDuration);
+        vm.serializeUint(obj, "heartbeatGrace", result.heartbeatGrace);
         vm.serializeString(obj, "minBondWei", vm.toString(result.minBondWei));
         string memory json = vm.serializeAddress(obj, "deployer", result.deployer);
 
@@ -114,20 +164,28 @@ contract DeployFuji is Script {
 
     function _logSummary(DeployResult memory result, string memory deploymentsPath) internal pure {
         console2.log("=== Compute402 Avalanche Fuji Deployment Complete ===");
-        console2.log("Manifest: ", deploymentsPath);
-        console2.log("Deployer: ", result.deployer);
-        console2.log("Treasury: ", result.treasury);
-        console2.log("USDC:     ", result.usdc);
-        console2.log("Registry: ", result.registry);
-        console2.log("Router:   ", result.router);
+        console2.log("Manifest:     ", deploymentsPath);
+        console2.log("Deployer:     ", result.deployer);
+        console2.log("Treasury:     ", result.treasury);
+        console2.log("USDC:         ", result.usdc);
+        console2.log("Registry:     ", result.registry);
+        console2.log("Router:       ", result.router);
+        console2.log("LeaseManager: ", result.leaseManager);
         console2.log(
-            "Registry Snowtrace:", string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.registry))
+            "Registry Snowtrace:    ",
+            string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.registry))
         );
         console2.log(
-            "Router Snowtrace:  ", string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.router))
+            "Router Snowtrace:      ",
+            string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.router))
         );
         console2.log(
-            "USDC Snowtrace:    ", string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.usdc))
+            "LeaseManager Snowtrace:",
+            string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.leaseManager))
+        );
+        console2.log(
+            "USDC Snowtrace:        ",
+            string.concat("https://testnet.snowtrace.io/address/", vm.toString(result.usdc))
         );
     }
 }

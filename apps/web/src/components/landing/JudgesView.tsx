@@ -28,9 +28,9 @@ const MARKET_STATS = [
     accent: "text-[#FAFAFA]",
   },
   {
-    value: "$0.002",
-    label: "Per Prompt in USDC",
-    detail: "Replaces $20/mo subscriptions with pay-as-you-go",
+    value: "$0.25–$0.40",
+    label: "Hourly RTX Compute",
+    detail: "Sandboxed PyTorch/Jupyter training + $0.002 x402 inference",
     accent: "text-[#10B981]",
   },
   {
@@ -234,10 +234,10 @@ export function JudgesView() {
         <div className="flex flex-col justify-between rounded-2xl border border-[#27272A] bg-[#111114] p-6">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-[#FAFAFA]">
-              Simple Revenue Split (Per Prompt)
+              Dual-Yield Revenue Split (Hourly Lease + x402)
             </h2>
             <p className="mt-1 text-xs text-[#71717A]">
-              Automatic on-chain settlement on every verified AI response.
+              Both hourly GPU epochs and x402 prompts stream into the exact same O(1) dividend pool.
             </p>
 
             {/* 3-Part Horizontal Bar */}

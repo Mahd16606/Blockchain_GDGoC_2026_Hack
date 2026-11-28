@@ -2,13 +2,16 @@ import {
   formatEther,
   formatUnits,
   isHex,
+  keccak256,
   parseEther,
   parseUnits,
+  toBytes,
   type Address,
   type Hex,
 } from "viem";
 import { avalancheFuji } from "viem/chains";
 import {
+  COMPUTE_LEASE_MANAGER_ABI,
   ERC20_ABI,
   NODE_REGISTRY_AND_VAULT_ABI,
   NODE_REVENUE_TOKEN_ABI,
@@ -16,20 +19,26 @@ import {
 import { fujiConfig, normalizeWeb3Error } from "@/lib/config";
 import { getBrowserWalletClient, publicClient } from "@/lib/fujiClient";
 import type {
+  ActiveGpuLease,
   Compute402Snapshot,
   ExecutePromptCallbacks,
   ExecutePromptResult,
   GpuNode,
   ICompute402Adapter,
+  LeaseCallbacks,
+  LeaseEpochCheckpoint,
   PromptMessage,
   ProtocolStats,
   RegisterNodeInput,
+  StartLeaseInput,
   TxActionResult,
   UserPosition,
   UserWalletState,
 } from "@/lib/types";
 
 const ESCROW_TTL_SECONDS = 8;
+const EPOCH_DURATION_SECONDS = 10;
+const HEARTBEAT_GRACE_SECONDS = 6;
 const SHARE_UNIT = BigInt("1000000000000000000");
 const ZERO = BigInt(0);
 const ONE = BigInt(1);
@@ -68,25 +77,31 @@ interface LiveSignerState {
 
 const DEFAULT_NODE_METADATA: Record<
   number,
-  { name: string; location: string; gpuModel: string; apyPct: number }
+  { name: string; location: string; gpuModel: string; vramGb: number; hourlyRateUsdc: number; apyPct: number }
 > = {
   1: {
     name: "GIKI-RTX4060-Hostel11",
     location: "Topi, PK",
     gpuModel: "RTX 4060",
-    apyPct: 24.8,
+    vramGb: 8,
+    hourlyRateUsdc: 0.25,
+    apyPct: 28.4,
   },
   2: {
     name: "Islamabad-RTX4090-Backup",
     location: "Islamabad, PK",
     gpuModel: "RTX 4090",
-    apyPct: 19.2,
+    vramGb: 24,
+    hourlyRateUsdc: 0.4,
+    apyPct: 34.2,
   },
   3: {
     name: "LUMS-A100-Lab",
     location: "Lahore, PK",
     gpuModel: "NVIDIA A100",
-    apyPct: 16.5,
+    vramGb: 80,
+    hourlyRateUsdc: 1.2,
+    apyPct: 22.5,
   },
 };
 
@@ -180,9 +195,31 @@ class LiveCompute402Adapter implements ICompute402Adapter {
   };
   private demoAgentAddress: Address | null = null;
   private revenueTokens = new Map<string, Address>();
+  private killedLocalNodes = new Set<string>();
   private txCounter = 0;
   private activeIntervals = new Set<ReturnType<typeof setInterval>>();
+  private activeLease: ActiveGpuLease | null = null;
+  private activeLeaseCallbacks: LeaseCallbacks | null = null;
+  private leaseInterval: ReturnType<typeof setInterval> | null = null;
+  private leaseSettling = false;
   private generation = 0;
+
+  private cloneLease(lease: ActiveGpuLease): ActiveGpuLease {
+    return {
+      ...lease,
+      epochs: lease.epochs.map((e) => ({ ...e })),
+      logs: lease.logs.map((l) => ({ ...l })),
+    };
+  }
+
+  private stopLeaseTimer(): void {
+    if (this.leaseInterval) {
+      clearInterval(this.leaseInterval);
+      this.activeIntervals.delete(this.leaseInterval);
+      this.leaseInterval = null;
+    }
+    this.leaseSettling = false;
+  }
 
   configureSigner(next: Partial<LiveSignerState>): void {
     this.signer = { ...this.signer, ...next };
@@ -296,7 +333,7 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         let computedSlashFeeAvax = 0;
 
         for (let numericId = 1; numericId <= count; numericId += 1) {
-          const [nodeInfo, vestedRaw] = await Promise.all([
+          const [nodeInfo, vestedRaw, hourlyRateRaw] = await Promise.all([
             publicClient.readContract({
               address: fujiConfig.registryAddress,
               abi: NODE_REGISTRY_AND_VAULT_ABI,
@@ -311,11 +348,19 @@ class LiveCompute402Adapter implements ICompute402Adapter {
                 args: [BigInt(numericId)],
               })
               .catch(() => ZERO),
+            publicClient
+              .readContract({
+                address: fujiConfig.registryAddress,
+                abi: NODE_REGISTRY_AND_VAULT_ABI,
+                functionName: "getHourlyRate",
+                args: [BigInt(numericId)],
+              })
+              .catch(() => ZERO),
           ]);
 
           if (nodeInfo.host === ZERO_ADDRESS) continue;
 
-          // 5% protocol clearing fee on cumulative node inference revenue
+          // 5% protocol clearing fee on cumulative node revenue (leases + x402 inference)
           const inferenceFeeBig =
             (nodeInfo.totalProtocolRevenue * BigInt(500)) / BigInt(10000);
           // 2% protocol IPO fee on GPU shares sold
@@ -338,7 +383,15 @@ class LiveCompute402Adapter implements ICompute402Adapter {
 
           const meta = parseMetadataUri(nodeInfo.metadataURI, numericId);
           const telemetry = backendByNumericId.get(numericId);
-          const defaultApy = DEFAULT_NODE_METADATA[numericId]?.apyPct ?? 19.5;
+          const defaultMeta = DEFAULT_NODE_METADATA[numericId];
+          const defaultApy = defaultMeta?.apyPct ?? 24.5;
+          const vramGb =
+            defaultMeta?.vramGb ??
+            (meta.gpuModel.includes("4090") ? 24 : meta.gpuModel.includes("A100") ? 80 : 8);
+          const hourlyRateUsdc =
+            hourlyRateRaw > ZERO
+              ? round(Number(formatUnits(hourlyRateRaw, 6)), 4)
+              : defaultMeta?.hourlyRateUsdc ?? 0.35;
 
           const earnedUsdc = round(
             Number(formatUnits(nodeInfo.totalProtocolRevenue, 6)) * 0.7,
@@ -351,21 +404,20 @@ class LiveCompute402Adapter implements ICompute402Adapter {
               : ZERO;
           const unvestedUsdc = round(Number(formatUnits(unvestedBig, 6)), 2);
 
-          const targetPrompts = Math.max(
-            1,
-            Math.round(
-              Number(formatUnits(nodeInfo.targetRevenueForFullVest, 6)) / 0.002
-            )
-          );
-          const completedPrompts = Number(nodeInfo.completedInferences);
-          completedTxSum += completedPrompts;
+          const targetRev = Number(formatUnits(nodeInfo.targetRevenueForFullVest, 6));
+          const actualRev = Number(formatUnits(nodeInfo.totalProtocolRevenue, 6));
+          const vestPct =
+            targetRev > 0
+              ? Math.min(100, Math.round((actualRev / targetRev) * 100))
+              : 0;
+          completedTxSum += Number(nodeInfo.completedInferences);
 
           const failures = Math.max(
             Number(nodeInfo.consecutiveFailures),
             telemetry?.consecutiveFailures ?? 0
           );
           const isSlashed = nodeInfo.isSlashed || Boolean(telemetry?.slashed);
-          const isKilled = Boolean(telemetry?.killed);
+          const isKilled = Boolean(telemetry?.killed) || this.killedLocalNodes.has(uiId);
 
           const status: GpuNode["status"] = isSlashed
             ? "slashed"
@@ -380,6 +432,8 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             name: telemetry?.name || meta.name,
             location: telemetry?.location || meta.location,
             gpuModel: telemetry?.gpu || meta.gpuModel,
+            vramGb,
+            hourlyRateUsdc,
             pricePerPromptUsdc: telemetry
               ? Number(telemetry.priceUsdc) / 1e6
               : meta.pricePerPromptUsdc,
@@ -388,15 +442,15 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             apyPct: isSlashed ? 0 : defaultApy,
             consecutiveFailures: failures,
             maxFailures: 3,
-            milestoneCompleted: Math.min(targetPrompts, completedPrompts),
-            milestoneTarget: targetPrompts,
+            milestoneCompleted: vestPct,
+            milestoneTarget: 100,
             earnedUsdc,
             unvestedUsdc,
             status,
             isKilled,
             clawedBack: nodeInfo.hasClawbackOccurred && unvestedUsdc <= 0,
             slashedBondAvax: isSlashed
-              ? round(Number(formatEther(nodeInfo.avaxBond)), 4) || 1.0
+              ? round(Number(formatEther(nodeInfo.avaxBond)), 4) || 0.1
               : undefined,
           });
 
@@ -471,9 +525,11 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         name: telemetry.name,
         location: telemetry.location,
         gpuModel: telemetry.gpu,
+        vramGb: telemetry.nodeId === 2 ? 24 : 8,
+        hourlyRateUsdc: telemetry.nodeId === 2 ? 0.4 : 0.25,
         pricePerPromptUsdc: Number(telemetry.priceUsdc) / 1e6 || 0.002,
         uptimePct: telemetry.uptimePercent,
-        lockedBondAvax: telemetry.slashed ? 0 : telemetry.nodeId === 1 ? 1.0 : 2.0,
+        lockedBondAvax: telemetry.slashed ? 0 : 0.1,
         apyPct: telemetry.slashed ? 0 : defaultApy,
         consecutiveFailures: telemetry.consecutiveFailures,
         maxFailures: 3,
@@ -482,7 +538,7 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         earnedUsdc: 0,
         unvestedUsdc: 0,
         status,
-        isKilled: telemetry.killed,
+        isKilled: telemetry.killed || this.killedLocalNodes.has(uiId),
       });
     }
 
@@ -863,24 +919,465 @@ class LiveCompute402Adapter implements ICompute402Adapter {
     }
   }
 
+  async createLease(
+    input: StartLeaseInput,
+    callbacks: LeaseCallbacks
+  ): Promise<{ lease: ActiveGpuLease; txHash: string; snapshot: Compute402Snapshot }> {
+    try {
+      if (!fujiConfig.leaseManagerAddress || !fujiConfig.registryAddress) {
+        throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
+      }
+      const runGen = this.generation;
+      const beforeSnap = await this.getInitialSnapshot();
+      const targetNode =
+        beforeSnap.nodes.find((n) => n.id === input.nodeId) ?? beforeSnap.nodes[0];
+      if (!targetNode) throw new Error("GPU node not found");
+      if (targetNode.isKilled || targetNode.status === "slashed" || targetNode.status === "offline") {
+        throw new Error(`${targetNode.name} is offline or slashed`);
+      }
+
+      const numericId = uiIdToNumericId(targetNode.id);
+      const hours = Math.max(1, Math.min(4, Math.round(input.hours)));
+      const leaseId = keccak256(
+        toBytes(`c402-lease:${numericId}:${Date.now()}:${Math.random()}`)
+      );
+
+      let createTxHash: Hex;
+      if (this.signer.useDemoSession) {
+        const res = await callDemoTx<{ txHash: Hex }>({
+          action: "createLease",
+          leaseId,
+          nodeId: numericId,
+          hoursCount: hours,
+          workloadType: input.workloadType,
+        });
+        createTxHash = res.txHash;
+      } else {
+        const account = this.signer.browserAddress;
+        if (!account) throw new Error("Connect wallet first");
+        const walletClient = await getBrowserWalletClient(account);
+        const hourlyRate = await publicClient.readContract({
+          address: fujiConfig.registryAddress,
+          abi: NODE_REGISTRY_AND_VAULT_ABI,
+          functionName: "getHourlyRate",
+          args: [BigInt(numericId)],
+        });
+        const totalCost = (hourlyRate / BigInt(4)) * BigInt(hours * 4);
+        const allowance = await publicClient.readContract({
+          address: fujiConfig.usdcAddress,
+          abi: ERC20_ABI,
+          functionName: "allowance",
+          args: [account, fujiConfig.leaseManagerAddress],
+        });
+        if (allowance < totalCost) {
+          const approveHash = await walletClient.writeContract({
+            address: fujiConfig.usdcAddress,
+            abi: ERC20_ABI,
+            functionName: "approve",
+            args: [fujiConfig.leaseManagerAddress, totalCost],
+            account,
+            chain: avalancheFuji,
+          });
+          await publicClient.waitForTransactionReceipt({ hash: approveHash });
+        }
+        createTxHash = await walletClient.writeContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "createLease",
+          args: [leaseId, BigInt(numericId), BigInt(hours), input.workloadType],
+          account,
+          chain: avalancheFuji,
+        });
+        await publicClient.waitForTransactionReceipt({ hash: createTxHash });
+      }
+
+      if (runGen !== this.generation) throw new Error("Demo session was reset.");
+
+      this.stopLeaseTimer();
+      this.txCounter += 1;
+
+      const totalEpochs = hours * 4;
+      const pricePerEpochUsdc = round(targetNode.hourlyRateUsdc / 4, 6);
+      const totalLockedUsdc = round(pricePerEpochUsdc * totalEpochs, 6);
+      const gpuTag = targetNode.gpuModel.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const containerId = `c402-${gpuTag}-${leaseId.slice(2, 6)}`;
+      const jupyterToken = leaseId.slice(2, 22);
+      const now = Date.now();
+
+      const epochs: LeaseEpochCheckpoint[] = Array.from({ length: totalEpochs }, (_, idx) => ({
+        epochIndex: idx + 1,
+        status: idx === 0 ? "active" : "escrowed",
+        amountUsdc: pricePerEpochUsdc,
+        hostUsdc: round(pricePerEpochUsdc * 0.7, 6),
+        shareholderUsdc: round(pricePerEpochUsdc * 0.25, 6),
+        treasuryUsdc: round(pricePerEpochUsdc * 0.05, 6),
+      }));
+
+      const lease: ActiveGpuLease = {
+        leaseId,
+        nodeId: targetNode.id,
+        nodeName: targetNode.name,
+        gpuModel: targetNode.gpuModel,
+        vramTotalGb: targetNode.vramGb,
+        workloadType: input.workloadType,
+        hours,
+        totalEpochs,
+        settledEpochs: 0,
+        pricePerEpochUsdc,
+        totalLockedUsdc,
+        containerId,
+        jupyterUrl: `https://sandbox.compute402.dev/${containerId}/lab?token=${jupyterToken}`,
+        jupyterToken,
+        sshCommand: `ssh -p ${22040 + numericId} root@sandbox.compute402.dev # ${containerId}`,
+        createTxHash,
+        status: "active",
+        startedAt: now,
+        lastEpochSettledAt: now,
+        epochDurationSec: EPOCH_DURATION_SECONDS,
+        heartbeatGraceSec: HEARTBEAT_GRACE_SECONDS,
+        nextEpochSecondsLeft: EPOCH_DURATION_SECONDS,
+        refundSecondsLeft: EPOCH_DURATION_SECONDS + HEARTBEAT_GRACE_SECONDS,
+        gpuUtilPct: 95,
+        vramUsedGb: round(targetNode.vramGb * 0.87, 1),
+        tempC: 67,
+        currentStep: 0,
+        currentLoss: 0.618,
+        epochs,
+        logs: [
+          {
+            id: `log-init-${now}`,
+            timestamp: now,
+            level: "info",
+            message: `On-chain LeaseCreated confirmed on Avalanche Fuji ($${totalLockedUsdc.toFixed(2)} USDC) · Container ${containerId} ready`,
+            txHash: createTxHash,
+          },
+        ],
+      };
+
+      this.activeLease = lease;
+      this.activeLeaseCallbacks = callbacks;
+
+      let tickCount = 0;
+      const timer = setInterval(() => {
+        if (runGen !== this.generation || !this.activeLease || this.activeLease.leaseId !== leaseId) {
+          this.stopLeaseTimer();
+          return;
+        }
+        tickCount += 1;
+
+        if (this.killedLocalNodes.has(lease.nodeId) && lease.status === "active") {
+          lease.status = "power_loss";
+          lease.gpuUtilPct = 0;
+          lease.tempC = 31;
+          lease.logs.push({
+            id: `log-pl-${Date.now()}`,
+            timestamp: Date.now(),
+            level: "error",
+            message: `POWER_LOSS_DETECTED on ${lease.nodeName} (${lease.containerId}) — container heartbeat dropped! Waiting for 16s grace window to unlock terminateAndRefund().`,
+          });
+          callbacks.onPowerLoss?.(this.cloneLease(lease));
+        }
+
+        const elapsed = Math.floor((Date.now() - lease.lastEpochSettledAt) / 1000);
+
+        if (lease.status === "power_loss") {
+          lease.refundSecondsLeft = Math.max(
+            0,
+            EPOCH_DURATION_SECONDS + HEARTBEAT_GRACE_SECONDS - elapsed
+          );
+          callbacks.onLeaseUpdate(this.cloneLease(lease));
+          return;
+        }
+
+        if (lease.status !== "active") {
+          this.stopLeaseTimer();
+          return;
+        }
+
+        lease.nextEpochSecondsLeft = Math.max(0, EPOCH_DURATION_SECONDS - elapsed);
+        lease.refundSecondsLeft = Math.max(
+          0,
+          EPOCH_DURATION_SECONDS + HEARTBEAT_GRACE_SECONDS - elapsed
+        );
+
+        if (tickCount % 2 === 0) {
+          lease.currentStep += 14;
+          lease.currentLoss = Math.max(0.089, round(lease.currentLoss * 0.96, 3));
+          lease.gpuUtilPct = 94 + (lease.currentStep % 5);
+          lease.vramUsedGb = round(
+            Math.min(lease.vramTotalGb - 0.5, lease.vramTotalGb * (0.86 + (lease.currentStep % 4) * 0.015)),
+            1
+          );
+          lease.tempC = 66 + (lease.currentStep % 5);
+          lease.logs.push({
+            id: `log-m-${Date.now()}-${tickCount}`,
+            timestamp: Date.now(),
+            level: "metric",
+            message: `[${lease.containerId}] epoch ${lease.settledEpochs + 1}/${lease.totalEpochs} · step ${lease.currentStep} · loss ${lease.currentLoss.toFixed(3)} · GPU ${lease.gpuUtilPct}% · VRAM ${lease.vramUsedGb}/${lease.vramTotalGb} GB · ${lease.tempC}°C`,
+          });
+          if (lease.logs.length > 40) lease.logs.shift();
+        }
+
+        if (
+          elapsed >= EPOCH_DURATION_SECONDS &&
+          lease.settledEpochs < lease.totalEpochs &&
+          !this.leaseSettling
+        ) {
+          this.leaseSettling = true;
+          const idx = lease.settledEpochs;
+          const telemetryHash = keccak256(
+            toBytes(`cuda-telemetry:${leaseId}:${idx + 1}:${lease.currentLoss}:${Date.now()}`)
+          );
+          void (async () => {
+            try {
+              const preSnap = await this.getInitialSnapshot();
+              const prevDiv = preSnap.wallet.claimableDividendsUsdc;
+              const res = await callDemoTx<{ txHash: Hex; telemetryHash?: Hex }>({
+                action: "settleEpoch",
+                leaseId,
+                telemetryHash,
+              });
+              if (runGen !== this.generation || !this.activeLease || this.activeLease.leaseId !== leaseId) {
+                return;
+              }
+              if (lease.status !== "active") return;
+
+              const cp = lease.epochs[idx];
+              cp.status = "settled";
+              cp.txHash = res.txHash;
+              cp.telemetryHash = res.telemetryHash ?? telemetryHash;
+              cp.settledAt = Date.now();
+
+              lease.settledEpochs += 1;
+              lease.lastEpochSettledAt = Date.now();
+              lease.nextEpochSecondsLeft =
+                lease.settledEpochs < lease.totalEpochs ? EPOCH_DURATION_SECONDS : 0;
+              if (lease.settledEpochs < lease.totalEpochs) {
+                lease.epochs[lease.settledEpochs].status = "active";
+              }
+
+              this.txCounter += 1;
+              lease.logs.push({
+                id: `log-s-${Date.now()}-${idx}`,
+                timestamp: Date.now(),
+                level: "settlement",
+                message: `Epoch ${cp.epochIndex}/${lease.totalEpochs} settled on Fuji · 70/25/5 USDC split + 25% IPO vesting unlocked`,
+                txHash: res.txHash,
+              });
+
+              const postSnap = await this.getInitialSnapshot();
+              const divDelta = Math.max(
+                0,
+                round(postSnap.wallet.claimableDividendsUsdc - prevDiv, 6)
+              );
+              callbacks.onSnapshot(postSnap);
+              callbacks.onEpochSettled?.({
+                lease: this.cloneLease(lease),
+                epoch: { ...cp },
+                dividendTickUsdc: divDelta || cp.shareholderUsdc,
+              });
+
+              if (lease.settledEpochs >= lease.totalEpochs) {
+                lease.status = "completed";
+                this.stopLeaseTimer();
+                callbacks.onCompleted?.(this.cloneLease(lease));
+              }
+              callbacks.onLeaseUpdate(this.cloneLease(lease));
+            } catch (err) {
+              lease.logs.push({
+                id: `log-err-${Date.now()}`,
+                timestamp: Date.now(),
+                level: "error",
+                message: `Epoch checkpoint retry: ${normalizeWeb3Error(err)}`,
+              });
+              callbacks.onLeaseUpdate(this.cloneLease(lease));
+            } finally {
+              this.leaseSettling = false;
+            }
+          })();
+        }
+
+        callbacks.onLeaseUpdate(this.cloneLease(lease));
+      }, 1000);
+
+      this.leaseInterval = timer;
+      this.activeIntervals.add(timer);
+
+      const snapshot = await this.getInitialSnapshot();
+      callbacks.onSnapshot(snapshot);
+      callbacks.onLeaseUpdate(this.cloneLease(lease));
+
+      return { lease: this.cloneLease(lease), txHash: createTxHash, snapshot };
+    } catch (error) {
+      throw new Error(normalizeWeb3Error(error));
+    }
+  }
+
+  async terminateAndRefundLease(
+    leaseId: string
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }> {
+    try {
+      if (!this.activeLease || this.activeLease.leaseId !== leaseId) {
+        throw new Error("Active GPU lease not found");
+      }
+      const lease = this.activeLease;
+      let txHash: Hex;
+      if (this.signer.useDemoSession) {
+        const res = await callDemoTx<{ txHash: Hex }>({
+          action: "terminateAndRefund",
+          leaseId: leaseId as Hex,
+        });
+        txHash = res.txHash;
+      } else {
+        const account = this.signer.browserAddress;
+        if (!account) throw new Error("Connect wallet first");
+        const walletClient = await getBrowserWalletClient(account);
+        txHash = await walletClient.writeContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "terminateAndRefund",
+          args: [leaseId as Hex],
+          account,
+          chain: avalancheFuji,
+        });
+        await publicClient.waitForTransactionReceipt({ hash: txHash });
+      }
+
+      this.stopLeaseTimer();
+      this.txCounter += 1;
+
+      const unspentEpochs = Math.max(0, lease.totalEpochs - lease.settledEpochs);
+      const refundedUsdc = round(unspentEpochs * lease.pricePerEpochUsdc, 4);
+      for (let i = lease.settledEpochs; i < lease.totalEpochs; i += 1) {
+        lease.epochs[i].status = "refunded";
+      }
+      lease.status = "terminated_refunded";
+      lease.refundTxHash = txHash;
+      lease.refundedUsdc = refundedUsdc;
+      lease.logs.push({
+        id: `log-rf-${Date.now()}`,
+        timestamp: Date.now(),
+        level: "settlement",
+        message: `terminateAndRefund() confirmed on Fuji · $${refundedUsdc.toFixed(4)} USDC returned 100% + strike recorded`,
+        txHash,
+      });
+
+      const snapshot = await this.getInitialSnapshot();
+      const cloned = this.cloneLease(lease);
+      this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+      this.activeLeaseCallbacks?.onSnapshot(snapshot);
+
+      return {
+        txHash,
+        lease: cloned,
+        refundedUsdc,
+        summary: `Refunded $${refundedUsdc.toFixed(4)} USDC (${unspentEpochs} epochs) + strike recorded`,
+        snapshot,
+      };
+    } catch (error) {
+      throw new Error(normalizeWeb3Error(error));
+    }
+  }
+
+  async cancelLeaseEarly(
+    leaseId: string
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }> {
+    try {
+      if (!this.activeLease || this.activeLease.leaseId !== leaseId) {
+        throw new Error("Active GPU lease not found");
+      }
+      const lease = this.activeLease;
+      let txHash: Hex;
+      if (this.signer.useDemoSession) {
+        const res = await callDemoTx<{ txHash: Hex }>({
+          action: "cancelEarly",
+          leaseId: leaseId as Hex,
+        });
+        txHash = res.txHash;
+      } else {
+        const account = this.signer.browserAddress;
+        if (!account) throw new Error("Connect wallet first");
+        const walletClient = await getBrowserWalletClient(account);
+        txHash = await walletClient.writeContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "cancelEarly",
+          args: [leaseId as Hex],
+          account,
+          chain: avalancheFuji,
+        });
+        await publicClient.waitForTransactionReceipt({ hash: txHash });
+      }
+
+      this.stopLeaseTimer();
+      this.txCounter += 1;
+
+      const unspentEpochs = Math.max(0, lease.totalEpochs - lease.settledEpochs);
+      const refundedUsdc = round(unspentEpochs * lease.pricePerEpochUsdc, 4);
+      for (let i = lease.settledEpochs; i < lease.totalEpochs; i += 1) {
+        lease.epochs[i].status = "refunded";
+      }
+      lease.status = "cancelled_early";
+      lease.refundTxHash = txHash;
+      lease.refundedUsdc = refundedUsdc;
+      lease.logs.push({
+        id: `log-ce-${Date.now()}`,
+        timestamp: Date.now(),
+        level: "info",
+        message: `cancelEarly() confirmed on Fuji · Reclaimed $${refundedUsdc.toFixed(4)} USDC with zero host penalty.`,
+        txHash,
+      });
+
+      const snapshot = await this.getInitialSnapshot();
+      const cloned = this.cloneLease(lease);
+      this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+      this.activeLeaseCallbacks?.onSnapshot(snapshot);
+
+      return {
+        txHash,
+        lease: cloned,
+        refundedUsdc,
+        summary: `Stopped early · reclaimed $${refundedUsdc.toFixed(4)} USDC (no host penalty)`,
+        snapshot,
+      };
+    } catch (error) {
+      throw new Error(normalizeWeb3Error(error));
+    }
+  }
+
   async setNodeLoadShedding(
     nodeId: string,
     killed: boolean
   ): Promise<Compute402Snapshot> {
     try {
-      const numericId = uiIdToNumericId(nodeId);
-      const res = await fetch(
-        `/api/compute402/nodes/${numericId}/kill-switch`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ killed }),
-        }
-      );
-      if (!res.ok) {
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(data.error || `Kill-switch failed (${res.status})`);
+      if (killed) {
+        this.killedLocalNodes.add(nodeId);
+      } else {
+        this.killedLocalNodes.delete(nodeId);
       }
+
+      if (killed && this.activeLease && this.activeLease.nodeId === nodeId && this.activeLease.status === "active") {
+        this.activeLease.status = "power_loss";
+        this.activeLease.gpuUtilPct = 0;
+        this.activeLease.tempC = 31;
+        this.activeLease.logs.push({
+          id: `log-kill-${Date.now()}`,
+          timestamp: Date.now(),
+          level: "error",
+          message: `POWER_LOSS_DETECTED on ${this.activeLease.nodeName} — Kill Switch engaged!`,
+        });
+        const cloned = this.cloneLease(this.activeLease);
+        this.activeLeaseCallbacks?.onPowerLoss?.(cloned);
+        this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+      }
+
+      const numericId = uiIdToNumericId(nodeId);
+      await fetch(`/api/compute402/nodes/${numericId}/kill-switch`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ killed }),
+      }).catch(() => null);
+
       return await this.getInitialSnapshot();
     } catch (error) {
       throw new Error(normalizeWeb3Error(error));
@@ -1196,15 +1693,16 @@ class LiveCompute402Adapter implements ICompute402Adapter {
           tokenName,
           tokenSymbol,
           maxShares: 100,
-          sharePriceUsdc: 5,
-          targetRevenueUsdc: 20,
+          sharePriceUsdc: 0.1,
+          targetRevenueUsdc: input.hourlyRateUsdc || 0.35,
+          hourlyRateUsdc: input.hourlyRateUsdc || 0.35,
         });
         txHash = res.txHash;
       } else {
         const account = this.signer.browserAddress;
         if (!account) throw new Error("Connect wallet first");
         const walletClient = await getBrowserWalletClient(account);
-        let bondWei = parseEther("1.0");
+        let bondWei = parseEther("0.1");
         try {
           bondWei = await publicClient.readContract({
             address: fujiConfig.registryAddress,
@@ -1212,9 +1710,13 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             functionName: "minBond",
           });
         } catch {
-          // Default to 1.0 AVAX
+          // Default fallback
         }
 
+        const hourlyAtomic = parseUnits(
+          Math.max(0.04, input.hourlyRateUsdc || 0.35).toFixed(6),
+          6
+        );
         txHash = await walletClient.writeContract({
           address: fujiConfig.registryAddress,
           abi: NODE_REGISTRY_AND_VAULT_ABI,
@@ -1224,8 +1726,9 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             tokenName,
             tokenSymbol,
             BigInt(100) * SHARE_UNIT,
-            parseUnits("5", 6),
-            parseUnits("20", 6),
+            parseUnits("0.1", 6),
+            hourlyAtomic,
+            hourlyAtomic,
           ],
           value: bondWei,
           account,
@@ -1241,10 +1744,12 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         name: input.name.trim(),
         location: input.location.trim(),
         gpuModel: input.gpuModel.trim(),
+        vramGb: input.gpuModel.includes("4090") ? 24 : 12,
+        hourlyRateUsdc: input.hourlyRateUsdc || 0.35,
         pricePerPromptUsdc: input.pricePerPromptUsdc || 0.002,
         uptimePct: 100,
-        lockedBondAvax: 1.0,
-        apyPct: 21.5,
+        lockedBondAvax: 0.1,
+        apyPct: 26.5,
         consecutiveFailures: 0,
         maxFailures: 3,
         milestoneCompleted: 0,
@@ -1258,7 +1763,7 @@ class LiveCompute402Adapter implements ICompute402Adapter {
       return {
         txHash,
         node: newNode,
-        summary: `Registered ${newNode.name} on Avalanche Fuji`,
+        summary: `Registered ${newNode.name} ($${newNode.hourlyRateUsdc.toFixed(2)}/hr) on Avalanche Fuji`,
         snapshot,
       };
     } catch (error) {
@@ -1268,6 +1773,10 @@ class LiveCompute402Adapter implements ICompute402Adapter {
 
   async resetDemo(): Promise<Compute402Snapshot> {
     this.generation += 1;
+    this.stopLeaseTimer();
+    this.activeLease = null;
+    this.activeLeaseCallbacks = null;
+    this.killedLocalNodes.clear();
     this.clearTimers();
     await fetch("/api/compute402/nodes/1/kill-switch", {
       method: "POST",

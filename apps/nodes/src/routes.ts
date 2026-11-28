@@ -15,9 +15,17 @@ import { createPublicClient, createWalletClient, http, isHex, keccak256, toBytes
 import { privateKeyToAccount } from "viem/accounts";
 import { avalancheFuji } from "viem/chains";
 import { config } from "./config.js";
-import { escrows, getNode, nodes, startedAt } from "./state.js";
+import { escrows, getNode, leases, nodes, startedAt } from "./state.js";
 import { broadcastTrace, traceStream } from "./sse.js";
 import { runInference } from "./llm.js";
+import {
+  notifyNodeKilledForLeases,
+  refundLeaseSession,
+  serializeLease,
+  startLeaseSession,
+  stopLeaseSession,
+  streamLeaseEvents
+} from "./leaseEngine.js";
 
 export const router: ReturnType<typeof Router> = Router();
 
@@ -54,12 +62,16 @@ router.get("/api/health", (_req, res) => {
     escrowTtlSeconds: config.escrowTtlSeconds,
     contracts: {
       router: config.routerAddress,
+      leaseManager: config.leaseManagerAddress,
       registry: config.registryAddress,
       usdc: config.usdcAddress
     },
+    epochDurationSeconds: config.epochDurationSeconds,
+    heartbeatGraceSeconds: config.heartbeatGraceSeconds,
     nodes: nodes.map((node) => ({
       nodeId: node.nodeId,
       name: node.name,
+      hourlyRateUsdc: node.hourlyRateUsdc,
       killed: node.killed,
       slashed: node.slashed,
       consecutiveFailures: node.consecutiveFailures
@@ -72,6 +84,7 @@ router.get("/api/nodes", (_req, res) => {
 });
 
 router.get("/api/trace/stream", traceStream);
+router.get("/events", traceStream);
 
 router.post("/api/nodes/:nodeId/kill-switch", (req, res) => {
   const nodeId = Number(req.params.nodeId);
@@ -80,6 +93,9 @@ router.post("/api/nodes/:nodeId/kill-switch", (req, res) => {
   if (typeof req.body.killed !== "boolean") return res.status(400).json({ error: "killed must be a boolean" });
   node.killed = req.body.killed;
   node.uptimePercent = node.killed ? 0 : 99.9;
+  if (node.killed) {
+    notifyNodeKilledForLeases(nodeId);
+  }
   broadcastTrace(
     trace(
       "STEP_NODE_KILLED_FAILOVER",
@@ -89,6 +105,89 @@ router.post("/api/nodes/:nodeId/kill-switch", (req, res) => {
   );
   return res.json({ nodeId, killed: node.killed });
 });
+
+// =============================================================================
+// Sandboxed Hourly GPU Leasing Routes (Primary Protocol Model)
+// =============================================================================
+
+async function handleStartLease(req: Request, res: Response) {
+  try {
+    const body = req.body as {
+      leaseId?: string;
+      nodeId?: number;
+      hours?: number;
+      workloadType?: string;
+      createTxHash?: string;
+      renter?: Address;
+      autoRefundOnPowerLoss?: boolean;
+    };
+    const leaseId: Hex = isBytes32Hex(body.leaseId)
+      ? body.leaseId
+      : keccak256(toBytes(`lease:${body.nodeId ?? 1}:${Date.now()}:${Math.random()}`));
+    const nodeId = Number(body.nodeId ?? 1);
+    const hours = Number(body.hours ?? 1);
+    const workloadType = typeof body.workloadType === "string" && body.workloadType.trim()
+      ? body.workloadType.trim()
+      : "PyTorch LoRA Fine-Tune";
+
+    const session = await startLeaseSession({
+      leaseId,
+      nodeId,
+      hours,
+      workloadType,
+      createTxHash: isBytes32Hex(body.createTxHash) ? body.createTxHash : undefined,
+      renter: body.renter,
+      autoRefundOnPowerLoss: body.autoRefundOnPowerLoss
+    });
+    return res.json(serializeLease(session));
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : "Failed to start GPU lease" });
+  }
+}
+
+async function handleRefundLease(req: Request, res: Response) {
+  const leaseId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  if (!isBytes32Hex(leaseId)) {
+    return res.status(400).json({ error: "leaseId must be a valid bytes32 hex string" });
+  }
+  try {
+    const txHash = (req.body as { txHash?: string } | undefined)?.txHash;
+    const result = await refundLeaseSession(leaseId, isBytes32Hex(txHash) ? txHash : undefined);
+    return res.json(result);
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : "Failed to refund GPU lease" });
+  }
+}
+
+async function handleStopLease(req: Request, res: Response) {
+  const leaseId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  if (!isBytes32Hex(leaseId)) {
+    return res.status(400).json({ error: "leaseId must be a valid bytes32 hex string" });
+  }
+  try {
+    const txHash = (req.body as { txHash?: string } | undefined)?.txHash;
+    const result = await stopLeaseSession(leaseId, isBytes32Hex(txHash) ? txHash : undefined);
+    return res.json(result);
+  } catch (error) {
+    return res.status(400).json({ error: error instanceof Error ? error.message : "Failed to stop GPU lease" });
+  }
+}
+
+router.get(["/leases", "/api/leases"], (_req, res) => {
+  res.json(Array.from(leases.values()).map(serializeLease));
+});
+
+router.get(["/leases/:id", "/api/leases/:id"], (req, res) => {
+  const leaseId = req.params.id as Hex;
+  const session = leases.get(leaseId);
+  if (!session) return res.status(404).json({ error: "Lease not found" });
+  return res.json(serializeLease(session));
+});
+
+router.get(["/leases/:id/stream", "/api/leases/:id/stream"], streamLeaseEvents);
+router.post(["/leases/start", "/api/leases/start"], (req, res) => void handleStartLease(req, res));
+router.post(["/leases/:id/refund", "/api/leases/:id/refund"], (req, res) => void handleRefundLease(req, res));
+router.post(["/leases/:id/stop", "/api/leases/:id/stop"], (req, res) => void handleStopLease(req, res));
 
 function paymentMiddleware() {
   return (req: Request, res: Response, next: (error?: unknown) => void) => {

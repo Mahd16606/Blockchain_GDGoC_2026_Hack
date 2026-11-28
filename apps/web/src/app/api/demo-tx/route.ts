@@ -3,8 +3,10 @@ import {
   createPublicClient,
   createWalletClient,
   http,
+  keccak256,
   parseEther,
   parseUnits,
+  toBytes,
   type Address,
   type Hex,
 } from "viem";
@@ -12,6 +14,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { avalancheFuji } from "viem/chains";
 import {
   COMPUTE402_ROUTER_ABI,
+  COMPUTE_LEASE_MANAGER_ABI,
   ERC20_ABI,
   NODE_REGISTRY_AND_VAULT_ABI,
   NODE_REVENUE_TOKEN_ABI,
@@ -71,13 +74,156 @@ type DemoTxPayload =
       maxShares: number;
       sharePriceUsdc: number;
       targetRevenueUsdc: number;
+      hourlyRateUsdc: number;
     }
-  | { action: "refundExpired"; requestId: Hex };
+  | { action: "refundExpired"; requestId: Hex }
+  | {
+      action: "createLease";
+      leaseId: Hex;
+      nodeId: number;
+      hoursCount: number;
+      workloadType: string;
+    }
+  | { action: "settleEpoch"; leaseId: Hex; telemetryHash?: Hex }
+  | { action: "terminateAndRefund"; leaseId: Hex }
+  | { action: "cancelEarly"; leaseId: Hex };
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as DemoTxPayload;
     const { account, publicClient, walletClient } = getServerClients();
+
+    if (body.action === "createLease") {
+      if (!fujiConfig.leaseManagerAddress || !fujiConfig.registryAddress) {
+        throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
+      }
+      const hourlyRate = await publicClient.readContract({
+        address: fujiConfig.registryAddress,
+        abi: NODE_REGISTRY_AND_VAULT_ABI,
+        functionName: "getHourlyRate",
+        args: [BigInt(body.nodeId)],
+      });
+      const hoursBig = BigInt(Math.max(1, Math.min(24, Math.round(body.hoursCount))));
+      const pricePerEpoch = hourlyRate / BigInt(4);
+      const totalCost = pricePerEpoch * hoursBig * BigInt(4);
+
+      const allowance = await publicClient.readContract({
+        address: fujiConfig.usdcAddress,
+        abi: ERC20_ABI,
+        functionName: "allowance",
+        args: [account.address, fujiConfig.leaseManagerAddress],
+      });
+      if (allowance < totalCost) {
+        const approveHash = await walletClient.writeContract({
+          address: fujiConfig.usdcAddress,
+          abi: ERC20_ABI,
+          functionName: "approve",
+          args: [fujiConfig.leaseManagerAddress, totalCost * BigInt(4)],
+        });
+        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+      }
+
+      const txHash = await walletClient.writeContract({
+        address: fujiConfig.leaseManagerAddress,
+        abi: COMPUTE_LEASE_MANAGER_ABI,
+        functionName: "createLease",
+        args: [body.leaseId, BigInt(body.nodeId), hoursBig, body.workloadType],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      return NextResponse.json({ txHash });
+    }
+
+    if (body.action === "settleEpoch") {
+      if (!fujiConfig.leaseManagerAddress) {
+        throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
+      }
+      const telemetryHash =
+        body.telemetryHash ??
+        keccak256(toBytes(`fuji-epoch-telemetry:${body.leaseId}:${Date.now()}`));
+
+      // Ensure Fuji block timestamp has crossed lastEpochSettledAt + epochDuration
+      const [lease, epochDuration] = await Promise.all([
+        publicClient.readContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "getLease",
+          args: [body.leaseId],
+        }),
+        publicClient.readContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "epochDuration",
+        }),
+      ]);
+      const latestBlock = await publicClient.getBlock();
+      const targetTs = lease.lastEpochSettledAt + epochDuration;
+      if (latestBlock.timestamp < targetTs) {
+        const waitMs = Math.min(12_000, Number(targetTs - latestBlock.timestamp) * 1000 + 1200);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+
+      const txHash = await walletClient.writeContract({
+        address: fujiConfig.leaseManagerAddress,
+        abi: COMPUTE_LEASE_MANAGER_ABI,
+        functionName: "settleEpoch",
+        args: [body.leaseId, telemetryHash],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      return NextResponse.json({ txHash, telemetryHash });
+    }
+
+    if (body.action === "terminateAndRefund") {
+      if (!fujiConfig.leaseManagerAddress) {
+        throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
+      }
+      const [lease, epochDuration, heartbeatGrace] = await Promise.all([
+        publicClient.readContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "getLease",
+          args: [body.leaseId],
+        }),
+        publicClient.readContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "epochDuration",
+        }),
+        publicClient.readContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "heartbeatGrace",
+        }),
+      ]);
+      const latestBlock = await publicClient.getBlock();
+      const unlockTs = lease.lastEpochSettledAt + epochDuration + heartbeatGrace + ONE;
+      if (latestBlock.timestamp < unlockTs) {
+        const waitMs = Math.min(18_000, Number(unlockTs - latestBlock.timestamp) * 1000 + 1200);
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+
+      const txHash = await walletClient.writeContract({
+        address: fujiConfig.leaseManagerAddress,
+        abi: COMPUTE_LEASE_MANAGER_ABI,
+        functionName: "terminateAndRefund",
+        args: [body.leaseId],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      return NextResponse.json({ txHash });
+    }
+
+    if (body.action === "cancelEarly") {
+      if (!fujiConfig.leaseManagerAddress) {
+        throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
+      }
+      const txHash = await walletClient.writeContract({
+        address: fujiConfig.leaseManagerAddress,
+        abi: COMPUTE_LEASE_MANAGER_ABI,
+        functionName: "cancelEarly",
+        args: [body.leaseId],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      return NextResponse.json({ txHash });
+    }
 
     if (body.action === "buyShares") {
       if (!fujiConfig.registryAddress) {
@@ -203,7 +349,7 @@ export async function POST(request: Request) {
       if (!fujiConfig.registryAddress) {
         throw new Error("NEXT_PUBLIC_REGISTRY_ADDRESS is not configured");
       }
-      let bondWei = parseEther("1.0");
+      let bondWei = parseEther("0.1");
       try {
         bondWei = await publicClient.readContract({
           address: fujiConfig.registryAddress,
@@ -211,7 +357,7 @@ export async function POST(request: Request) {
           functionName: "minBond",
         });
       } catch {
-        // Fallback to 1.0 AVAX if minBond read fails
+        // Fallback if minBond read fails
       }
 
       const maxSharesWei = BigInt(Math.max(1, Math.round(body.maxShares))) * SHARE_UNIT;
@@ -221,6 +367,10 @@ export async function POST(request: Request) {
       );
       const targetRevenueAtomic = parseUnits(
         Math.max(0.001, body.targetRevenueUsdc).toFixed(6),
+        6
+      );
+      const hourlyRateAtomic = parseUnits(
+        Math.max(0.04, body.hourlyRateUsdc || 0.35).toFixed(6),
         6
       );
 
@@ -235,6 +385,7 @@ export async function POST(request: Request) {
           maxSharesWei,
           sharePriceAtomic,
           targetRevenueAtomic,
+          hourlyRateAtomic,
         ],
         value: bondWei,
       });

@@ -16,7 +16,7 @@ import { formatAvax } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const GPU_MODELS = ["RTX 4060", "RTX 4070", "RTX 4090", "NVIDIA A100"] as const;
-const REQUIRED_BOND_AVAX = 1.0;
+const REQUIRED_BOND_AVAX = 0.2;
 
 export function RegisterNodeDialog() {
   const { nodes, wallet, loading, registerNode } = useCompute402();
@@ -25,10 +25,13 @@ export function RegisterNodeDialog() {
   const [name, setName] = React.useState("GIKI-RTX4070-Hostel9");
   const [location, setLocation] = React.useState("Topi, PK");
   const [gpuModel, setGpuModel] = React.useState<string>("RTX 4070");
+  const [hourlyRateText, setHourlyRateText] = React.useState("0.35");
   const [priceText, setPriceText] = React.useState("0.002");
   const [formError, setFormError] = React.useState<string | null>(null);
 
-  const hasInsufficientAvax = wallet.avaxBalance < REQUIRED_BOND_AVAX;
+  const hasInsufficientAvax = wallet.avaxBalance < 0.05;
+  const parsedHourlyRate = Number.parseFloat(hourlyRateText);
+  const isHourlyValid = Number.isFinite(parsedHourlyRate) && parsedHourlyRate >= 0.04;
   const parsedPrice = Number.parseFloat(priceText);
   const isPriceValid = Number.isFinite(parsedPrice) && parsedPrice > 0;
 
@@ -36,7 +39,6 @@ export function RegisterNodeDialog() {
     setOpen(nextOpen);
     if (nextOpen) {
       setFormError(null);
-      // Suggest a fresh hostel rig name if the default was already registered
       const alreadyExists = nodes.some(
         (n) => n.name.toLowerCase() === name.trim().toLowerCase()
       );
@@ -61,6 +63,10 @@ export function RegisterNodeDialog() {
       setFormError("Enter a node location.");
       return;
     }
+    if (!isHourlyValid) {
+      setFormError("Enter a valid hourly lease rate (>= $0.04/hr).");
+      return;
+    }
     if (!isPriceValid) {
       setFormError("Enter a valid prompt price greater than $0.");
       return;
@@ -74,6 +80,7 @@ export function RegisterNodeDialog() {
       name: trimmedName,
       location: trimmedLocation,
       gpuModel,
+      hourlyRateUsdc: parsedHourlyRate,
       pricePerPromptUsdc: parsedPrice,
     });
     if (ok) {
@@ -86,18 +93,19 @@ export function RegisterNodeDialog() {
       <DialogTrigger asChild>
         <Button variant="primary" size="sm" className="h-9 rounded-xl px-3.5">
           <Plus className="h-3.5 w-3.5" />
-          <span>Register GPU (1 AVAX)</span>
+          <span>Register GPU ({REQUIRED_BOND_AVAX} AVAX)</span>
         </Button>
       </DialogTrigger>
 
       <DialogContent className="max-w-md rounded-2xl border-[#27272A] bg-[#111114] p-6">
         <DialogHeader>
           <DialogTitle>Register GPU &amp; Lock Bond</DialogTitle>
-          <DialogDescription>Earn 70% of every prompt</DialogDescription>
+          <DialogDescription>
+            Earn 70% from hourly GPU leases + x402 prompts
+          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
-          {/* Node Name + Location */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block space-y-1.5">
               <span className="text-xs font-medium text-[#A1A1AA]">
@@ -126,7 +134,6 @@ export function RegisterNodeDialog() {
             </label>
           </div>
 
-          {/* GPU Model Pill Selector */}
           <div className="space-y-1.5">
             <span className="text-xs font-medium text-[#A1A1AA]">
               GPU Model
@@ -153,31 +160,50 @@ export function RegisterNodeDialog() {
             </div>
           </div>
 
-          {/* Price / Prompt */}
-          <label className="block space-y-1.5">
-            <span className="text-xs font-medium text-[#A1A1AA]">
-              Price / Prompt
-            </span>
-            <div className="flex h-10 items-center rounded-xl border border-[#27272A] bg-[#09090B] px-3 transition-colors focus-within:border-[#3F3F46]">
-              <span className="font-mono text-xs text-[#A1A1AA]">$</span>
-              <input
-                type="number"
-                step="0.001"
-                min="0.001"
-                value={priceText}
-                onChange={(e) => setPriceText(e.target.value)}
-                className="flex-1 bg-transparent px-1.5 font-mono text-xs text-[#FAFAFA] tabular focus:outline-none"
-              />
-              <span className="font-mono text-[11px] text-[#A1A1AA]">USDC</span>
-            </div>
-          </label>
+          {/* Dual-Yield Rates: Hourly Lease ($/hr) + x402 Prompt ($/prompt) */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[#10B981]">
+                Hourly Lease Rate ($/hr)
+              </span>
+              <div className="flex h-10 items-center rounded-xl border border-[#10B981]/35 bg-[#09090B] px-3 transition-colors focus-within:border-[#10B981]">
+                <span className="font-mono text-xs text-[#A1A1AA]">$</span>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.04"
+                  value={hourlyRateText}
+                  onChange={(e) => setHourlyRateText(e.target.value)}
+                  className="flex-1 bg-transparent px-1.5 font-mono text-xs text-[#FAFAFA] tabular focus:outline-none"
+                />
+                <span className="font-mono text-[10px] text-[#A1A1AA]">/hr</span>
+              </div>
+            </label>
 
-          {/* Collateral Summary Box */}
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[#A1A1AA]">
+                x402 Prompt Price
+              </span>
+              <div className="flex h-10 items-center rounded-xl border border-[#27272A] bg-[#09090B] px-3 transition-colors focus-within:border-[#3F3F46]">
+                <span className="font-mono text-xs text-[#A1A1AA]">$</span>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0.001"
+                  value={priceText}
+                  onChange={(e) => setPriceText(e.target.value)}
+                  className="flex-1 bg-transparent px-1.5 font-mono text-xs text-[#FAFAFA] tabular focus:outline-none"
+                />
+                <span className="font-mono text-[10px] text-[#A1A1AA]">USDC</span>
+              </div>
+            </label>
+          </div>
+
           <div className="space-y-2 rounded-xl border border-[#27272A] bg-[#09090B] p-3.5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-[#A1A1AA]">Required Bond</span>
+              <span className="text-[#A1A1AA]">Fuji Demo Bond</span>
               <span className="font-mono font-semibold text-[#FAFAFA] tabular">
-                1.00 AVAX
+                0.20 AVAX (Min on-chain)
               </span>
             </div>
 
@@ -189,7 +215,7 @@ export function RegisterNodeDialog() {
                   hasInsufficientAvax ? "text-[#F43F5E]" : "text-[#10B981]"
                 )}
               >
-                {formatAvax(wallet.avaxBalance, 2)}
+                {formatAvax(wallet.avaxBalance, 3)}
               </span>
             </div>
 
@@ -201,7 +227,7 @@ export function RegisterNodeDialog() {
             )}
 
             <p className="border-t border-[#27272A] pt-2 text-[11px] text-[#A1A1AA]">
-              Slashed automatically after 3 consecutive timeouts
+              Slashed 50% automatically after 3 missed lease or prompt heartbeats
             </p>
           </div>
 
@@ -209,18 +235,23 @@ export function RegisterNodeDialog() {
             <p className="text-xs font-medium text-[#F43F5E]">{formError}</p>
           )}
 
-          {/* Submit CTA */}
           <Button
             type="submit"
             variant="primary"
             size="lg"
             loading={loading.registerNode}
-            disabled={hasInsufficientAvax || !name.trim() || !location.trim() || !isPriceValid}
+            disabled={
+              hasInsufficientAvax ||
+              !name.trim() ||
+              !location.trim() ||
+              !isHourlyValid ||
+              !isPriceValid
+            }
             className="h-11 w-full rounded-xl font-medium"
           >
             {loading.registerNode
               ? "Locking on Fuji..."
-              : "Lock 1.0 AVAX & Go Live"}
+              : "Lock Bond & List Dual-Yield GPU"}
           </Button>
         </form>
       </DialogContent>

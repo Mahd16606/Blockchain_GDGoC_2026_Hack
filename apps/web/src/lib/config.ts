@@ -3,17 +3,19 @@ import { isAddress, type Address } from "viem";
 const DEFAULT_FUJI_RPC = "https://api.avax-test.network/ext/bc/C/rpc";
 const DEFAULT_EXPLORER = "https://testnet.snowtrace.io";
 const DEFAULT_FUJI_USDC =
-  "0x0DC21BC674aF456411D98d01E79Ed98e7eaDFbe6" as Address;
+  "0x9e3BB256EC6Fb860C6c30CEE58c38f6850eE95Eb" as Address;
 const DEFAULT_FUJI_ROUTER =
-  "0xF5b978164b719d8CffDaEbE480359A08b3E0d83B" as Address;
+  "0x405C796ba5755f6D05A886f37370e8c7F9caFf69" as Address;
+const DEFAULT_FUJI_LEASE_MANAGER =
+  "0x6B30Fa29D34E7BbD9cC2FbFFa96c2eC0a5bFF149" as Address;
 const DEFAULT_FUJI_REGISTRY =
-  "0x56FE6B5f3646Dd3b6880291aD3F897d3Bc26cED9" as Address;
+  "0xB15D998e454dA5c67613a725D7cfEd0359d46F85" as Address;
 const DEFAULT_FUJI_TREASURY =
   "0xBC86D78aD3c807cb9bfC1Ae6212164937c8FBa09" as Address;
 const DEFAULT_NODE_A_TOKEN =
-  "0x5B6C947cBd0196DFdc55FdC32e1DbED143d5F373" as Address;
+  "0x9484361b25e1387fB35E2411D43Ea279c117dE99" as Address;
 const DEFAULT_NODE_B_TOKEN =
-  "0x8c8d54b14E1D454a2260DD68ce29230fDb948C33" as Address;
+  "0x2f0c605F528Cd60624F83Ab2F3750C13D637ab2e" as Address;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 function parseAddress(value: string | undefined): Address | null {
@@ -37,6 +39,9 @@ export const fujiConfig = {
     parseAddress(process.env.NEXT_PUBLIC_USDC_ADDRESS) ?? DEFAULT_FUJI_USDC,
   routerAddress:
     parseAddress(process.env.NEXT_PUBLIC_ROUTER_ADDRESS) ?? DEFAULT_FUJI_ROUTER,
+  leaseManagerAddress:
+    parseAddress(process.env.NEXT_PUBLIC_LEASE_MANAGER_ADDRESS) ??
+    DEFAULT_FUJI_LEASE_MANAGER,
   registryAddress:
     parseAddress(process.env.NEXT_PUBLIC_REGISTRY_ADDRESS) ??
     DEFAULT_FUJI_REGISTRY,
@@ -87,6 +92,18 @@ export function normalizeWeb3Error(error: unknown): string {
   if (lower.includes("nodenotfound")) {
     return "GPU node not found on-chain";
   }
+  if (lower.includes("hourlyratenotset")) {
+    return "Hourly rate not configured for this GPU node";
+  }
+  if (lower.includes("epochnotready")) {
+    return "Wait for 10s Fuji epoch checkpoint";
+  }
+  if (lower.includes("heartbeatgracenotelapsed")) {
+    return "Wait for 16s heartbeat grace window";
+  }
+  if (lower.includes("leasenotactive")) {
+    return "GPU lease is no longer active";
+  }
   if (lower.includes("insufficientbond")) {
     return "Minimum AVAX bond not met";
   }
@@ -118,7 +135,6 @@ export function normalizeWeb3Error(error: unknown): string {
     return "Set NEXT_PUBLIC_REGISTRY_ADDRESS in .env.local";
   }
 
-  // Strip verbose viem request/details blocks to keep toast copy concise
   const firstLine = raw
     .replace(/^Error:\s*/i, "")
     .split("\n")[0]

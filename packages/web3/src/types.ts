@@ -48,6 +48,44 @@ export interface NodeOnChainInfo {
 }
 
 /**
+ * Strict one-way lifecycle status for a dedicated GPU lease in `ComputeLeaseManager`.
+ */
+export enum LeaseStatus {
+  None = 0,
+  Active = 1,
+  Completed = 2,
+  TerminatedRefunded = 3,
+}
+
+const LEASE_STATUS_LABELS: Record<LeaseStatus, string> = {
+  [LeaseStatus.None]: "None",
+  [LeaseStatus.Active]: "Active",
+  [LeaseStatus.Completed]: "Completed",
+  [LeaseStatus.TerminatedRefunded]: "Terminated / Refunded",
+};
+
+export function getLeaseStatusLabel(status: LeaseStatus | number): string {
+  return LEASE_STATUS_LABELS[status as LeaseStatus] ?? `Unknown(${status})`;
+}
+
+/**
+ * Typed view of `ComputeLeaseManager.Lease` returned by `getLease(leaseId)` / `leases(leaseId)`.
+ */
+export interface LeaseOnChainInfo {
+  leaseId: Hex;
+  nodeId: bigint;
+  renter: Address;
+  totalEpochs: bigint;
+  settledEpochs: bigint;
+  pricePerEpoch: bigint;
+  totalLockedUsdc: bigint;
+  startedAt: bigint;
+  lastEpochSettledAt: bigint;
+  workloadType: string;
+  status: LeaseStatus;
+}
+
+/**
  * Typed view of `Compute402Router.Escrow` returned by `escrows(requestId)`.
  */
 export interface EscrowOnChainInfo {
@@ -104,13 +142,18 @@ export interface Compute402DeploymentConfig {
   usdc: Address;
   registry: Address;
   router: Address;
+  leaseManager: Address;
   nodeAId: bigint;
   nodeAName: string;
   nodeARevenueToken: Address;
+  nodeAHourlyRateUsdc: bigint;
   nodeBId: bigint;
   nodeBName: string;
   nodeBRevenueToken: Address;
+  nodeBHourlyRateUsdc: bigint;
   escrowTTL: bigint;
+  epochDuration: bigint;
+  heartbeatGrace: bigint;
   minBondWei: bigint;
   useTestUsdc: boolean;
 }
@@ -122,6 +165,11 @@ export type ActivityEventType =
   | "EscrowLocked"
   | "PaymentCaptured"
   | "EscrowRefunded"
+  | "LeaseCreated"
+  | "EpochSettled"
+  | "LeaseCompleted"
+  | "LeaseTerminatedAndRefunded"
+  | "LeaseCancelledEarly"
   | "NodeSlashed"
   | "SharesPurchased"
   | "DividendsClaimed"

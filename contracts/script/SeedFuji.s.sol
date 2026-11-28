@@ -7,12 +7,19 @@ import {NodeRegistryAndVault} from "../src/NodeRegistryAndVault.sol";
 import {INodeRevenueToken} from "../src/interfaces/INodeRevenueToken.sol";
 
 /// @title SeedFuji
-/// @notice Idempotently seeds Node 1 (`GIKI-RTX4060-Hostel11`) and Node 2 (`Islamabad-RTX4090-Backup`),
-///         purchases initial shares on Node 1 when deployer USDC >= 0.20 USDC, and updates `deployments.fuji.json`.
+/// @notice Idempotently seeds Node 1 (`GIKI-RTX4060-Hostel11`, `$0.25/hr`) and Node 2
+///         (`Islamabad-RTX4090-Backup`, `$0.40/hr`), purchases initial shares on Node 1 when deployer
+///         USDC >= 0.20 USDC, and updates `deployments.fuji.json`.
 contract SeedFuji is Script {
     uint256 public constant MAX_SHARES = 100e18;
     uint256 public constant SHARE_PRICE_USDC = 100_000; // $0.10 per whole share (6 decimals)
-    uint256 public constant TARGET_REVENUE_FULL_VEST = 8_000; // $0.008 (4 inferences @ $0.002 -> 25% vest/inference)
+
+    // Calibrated so 1 full leased hour (4 settled epochs) = 100% IPO vesting unlock (+25% per 10s epoch!)
+    uint256 public constant NODE_A_HOURLY_RATE_USDC = 250_000; // $0.25/hr ($0.0625/epoch)
+    uint256 public constant NODE_A_TARGET_VEST_USDC = 250_000; // $0.25 = 4 epochs -> 25% vest per epoch
+    uint256 public constant NODE_B_HOURLY_RATE_USDC = 400_000; // $0.40/hr ($0.10/epoch)
+    uint256 public constant NODE_B_TARGET_VEST_USDC = 400_000; // $0.40 = 4 epochs -> 25% vest per epoch
+
     uint256 public constant INITIAL_SHARES_TO_BUY = 2e18; // $0.20 USDC
     uint256 public constant INITIAL_BUY_COST_USDC = 200_000;
 
@@ -26,7 +33,10 @@ contract SeedFuji is Script {
         address treasury;
         address registry;
         address router;
+        address leaseManager;
         uint256 escrowTTL;
+        uint256 epochDuration;
+        uint256 heartbeatGrace;
         string minBondWei;
         address deployer;
     }
@@ -47,12 +57,7 @@ contract SeedFuji is Script {
         result = execute(deployerKey, nodeAUri, nodeBUri, DEPLOYMENTS_PATH);
     }
 
-    /// @notice Idempotently registers Node 1 & Node 2, buys initial shares on Node 1, and updates the manifest JSON.
-    /// @param deployerKey Private key used for `vm.startBroadcast`.
-    /// @param nodeAUri Metadata URI for Node 1 (`GIKI-RTX4060-Hostel11`).
-    /// @param nodeBUri Metadata URI for Node 2 (`Islamabad-RTX4090-Backup`).
-    /// @param deploymentsPath Path to the deployment JSON manifest to read and update.
-    /// @return result Seeded node IDs and their `NodeRevenueToken` addresses.
+    /// @notice Idempotently registers Node 1 & Node 2 with hourly rates, buys initial shares on Node 1, and updates JSON.
     function execute(uint256 deployerKey, string memory nodeAUri, string memory nodeBUri, string memory deploymentsPath)
         public
         returns (SeedResult memory result)
@@ -66,10 +71,22 @@ contract SeedFuji is Script {
         vm.startBroadcast(deployerKey);
         if (registry.nextNodeId() == 1) {
             registry.registerNode{value: bond}(
-                nodeAUri, "Compute402 GIKI-4060", "G4060", MAX_SHARES, SHARE_PRICE_USDC, TARGET_REVENUE_FULL_VEST
+                nodeAUri,
+                "Compute402 GIKI-4060",
+                "G4060",
+                MAX_SHARES,
+                SHARE_PRICE_USDC,
+                NODE_A_TARGET_VEST_USDC,
+                NODE_A_HOURLY_RATE_USDC
             );
             registry.registerNode{value: bond}(
-                nodeBUri, "Compute402 ISB-4090", "ISB4090", MAX_SHARES, SHARE_PRICE_USDC, TARGET_REVENUE_FULL_VEST
+                nodeBUri,
+                "Compute402 ISB-4090",
+                "ISB4090",
+                MAX_SHARES,
+                SHARE_PRICE_USDC,
+                NODE_B_TARGET_VEST_USDC,
+                NODE_B_HOURLY_RATE_USDC
             );
         } else {
             console2.log("Nodes already seeded, skipping registration");
@@ -107,7 +124,10 @@ contract SeedFuji is Script {
         dep.treasury = vm.parseJsonAddress(raw, ".treasury");
         dep.registry = vm.parseJsonAddress(raw, ".registry");
         dep.router = vm.parseJsonAddress(raw, ".router");
+        dep.leaseManager = vm.parseJsonAddress(raw, ".leaseManager");
         dep.escrowTTL = vm.parseJsonUint(raw, ".escrowTTL");
+        dep.epochDuration = vm.parseJsonUint(raw, ".epochDuration");
+        dep.heartbeatGrace = vm.parseJsonUint(raw, ".heartbeatGrace");
         dep.minBondWei = vm.parseJsonString(raw, ".minBondWei");
         dep.deployer = vm.parseJsonAddress(raw, ".deployer");
     }
@@ -123,23 +143,28 @@ contract SeedFuji is Script {
         vm.serializeAddress(obj, "treasury", dep.treasury);
         vm.serializeAddress(obj, "registry", dep.registry);
         vm.serializeAddress(obj, "router", dep.router);
+        vm.serializeAddress(obj, "leaseManager", dep.leaseManager);
         vm.serializeUint(obj, "escrowTTL", dep.escrowTTL);
+        vm.serializeUint(obj, "epochDuration", dep.epochDuration);
+        vm.serializeUint(obj, "heartbeatGrace", dep.heartbeatGrace);
         vm.serializeString(obj, "minBondWei", dep.minBondWei);
         vm.serializeAddress(obj, "deployer", dep.deployer);
         vm.serializeUint(obj, "nodeAId", result.nodeAId);
         vm.serializeAddress(obj, "nodeARevenueToken", result.nodeARevenueToken);
         vm.serializeString(obj, "nodeAName", "GIKI-RTX4060-Hostel11");
+        vm.serializeUint(obj, "nodeAHourlyRateUsdc", NODE_A_HOURLY_RATE_USDC);
         vm.serializeUint(obj, "nodeBId", result.nodeBId);
         vm.serializeAddress(obj, "nodeBRevenueToken", result.nodeBRevenueToken);
-        string memory json = vm.serializeString(obj, "nodeBName", "Islamabad-RTX4090-Backup");
+        vm.serializeString(obj, "nodeBName", "Islamabad-RTX4090-Backup");
+        string memory json = vm.serializeUint(obj, "nodeBHourlyRateUsdc", NODE_B_HOURLY_RATE_USDC);
 
         vm.writeJson(json, deploymentsPath);
     }
 
     function _logSeedSummary(ExistingDeployment memory dep, SeedResult memory result) internal pure {
         console2.log("=== Compute402 Avalanche Fuji Seed Complete ===");
-        console2.log("Node 1 (GIKI-RTX4060-Hostel11) Token:  ", result.nodeARevenueToken);
-        console2.log("Node 2 (Islamabad-RTX4090-Backup) Token:", result.nodeBRevenueToken);
+        console2.log("Node 1 (GIKI-RTX4060-Hostel11, $0.25/hr) Token:  ", result.nodeARevenueToken);
+        console2.log("Node 2 (Islamabad-RTX4090-Backup, $0.40/hr) Token:", result.nodeBRevenueToken);
         console2.log("Verify Node 1 RevenueToken:");
         console2.log(
             string.concat(

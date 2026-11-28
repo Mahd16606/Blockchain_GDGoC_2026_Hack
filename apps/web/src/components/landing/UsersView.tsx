@@ -32,28 +32,28 @@ const ONBOARDING_STEPS = [
 
 const CORE_FEATURES = [
   {
+    icon: Cpu,
+    badge: "$0.25–$0.40 / hr",
+    badgeClass:
+      "border-[#E84142]/35 bg-[#E84142]/12 text-[#E84142]",
+    title: "Hourly Sandboxed GPU Leasing",
+    body: "Rent dedicated student & cybercafe RTX 4060/4090 GPUs in isolated Docker/Jupyter/SSH containers for PyTorch training, LoRA fine-tuning, or rendering—with 100% power-cut refund protection.",
+  },
+  {
     icon: MessageSquare,
     badge: "$0.002 / prompt",
     badgeClass:
       "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]",
-    title: "Pay-Per-Prompt AI Chat",
-    body: "Ask anything for $0.002 USDC. No $20 monthly subscription. If a GPU loses power, we switch GPUs in under 2 seconds and refund your money 100%.",
+    title: "Pay-Per-Prompt x402 Inference",
+    body: "Fill idle GPU gaps with instant $0.002 USDC AI prompts. If a node loses power, @compute402/sdk switches GPUs in under 2 seconds and refunds your 8s escrow 100%.",
   },
   {
     icon: TrendingUp,
-    badge: "From $5 USDC",
-    badgeClass:
-      "border-[#10B981]/30 bg-[#10B981]/10 text-[#10B981]",
-    title: "Trade GPU Micro-Equities",
-    body: "Buy fractional shares of real gaming laptops and lab GPUs starting at just $5. Watch your USDC dividends tick up live with every prompt answered.",
-  },
-  {
-    icon: Cpu,
-    badge: "Keep 70%",
+    badge: "Dual-Yield RWA",
     badgeClass:
       "border-[#F59E0B]/30 bg-[#F59E0B]/10 text-[#F59E0B]",
-    title: "Earn From Your Idle GPU",
-    body: "Lock a 1.0 AVAX reliability bond, list your RTX rig, and keep 70% of every prompt you run while you sleep.",
+    title: "Own Fractional GPU Equity",
+    body: "Buy micro-shares of real RTX rigs and earn 25% of BOTH hourly leasing epochs AND x402 prompts in real USDC, protected by milestone vesting and AVAX bond slashing.",
   },
 ];
 

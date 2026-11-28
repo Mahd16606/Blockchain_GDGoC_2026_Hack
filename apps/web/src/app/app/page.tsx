@@ -3,6 +3,7 @@
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { HostView } from "@/components/host/HostView";
+import { LeaseView } from "@/components/lease/LeaseView";
 import { MarketView } from "@/components/market/MarketView";
 import { PlaygroundView } from "@/components/playground/PlaygroundView";
 import { ProtocolStatsRibbon } from "@/components/shell/ProtocolStatsRibbon";
@@ -28,6 +29,7 @@ export default function WorkspacePage() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
           >
+            {activeTab === "lease" && <LeaseView />}
             {activeTab === "playground" && <PlaygroundView />}
             {activeTab === "market" && <MarketView />}
             {activeTab === "host" && <HostView />}

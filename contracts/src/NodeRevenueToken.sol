@@ -36,6 +36,9 @@ contract NodeRevenueToken is ERC20, ReentrancyGuard, INodeRevenueToken {
     /// @notice Thrown when AVAX is sent directly to the contract instead of via `distributeSlashedAvax()`.
     error DirectAvaxNotAllowed();
 
+    /// @notice Thrown when attempting to overwrite an already-configured `leaseManager` address.
+    error LeaseManagerAlreadySet();
+
     /// @notice Fixed-point accumulator precision preventing 6-decimal USDC dust truncation against 18-decimal shares.
     uint256 public constant ACC_PRECISION = 1e30;
 
@@ -44,6 +47,9 @@ contract NodeRevenueToken is ERC20, ReentrancyGuard, INodeRevenueToken {
 
     /// @notice Address of the `Compute402Router` authorized to distribute USDC compute revenue.
     address public immutable router;
+
+    /// @notice Address of the `ComputeLeaseManager` authorized to distribute USDC hourly lease revenue.
+    address public leaseManager;
 
     /// @notice USDC ERC-20 token distributed to share holders.
     IERC20 public immutable usdc;
@@ -94,15 +100,21 @@ contract NodeRevenueToken is ERC20, ReentrancyGuard, INodeRevenueToken {
     /// @param avaxAmount Amount of AVAX paid out.
     event DividendsClaimed(uint256 indexed nodeId, address indexed holder, uint256 usdcAmount, uint256 avaxAmount);
 
+    /// @notice Emitted once when the `ComputeLeaseManager` contract is bound.
+    /// @param leaseManager Address of the bound lease manager contract.
+    event LeaseManagerSet(address indexed leaseManager);
+
     /// @dev Restricts access to the configured `registry` contract.
     modifier onlyRegistry() {
         if (msg.sender != registry) revert Unauthorized();
         _;
     }
 
-    /// @dev Restricts access to the configured `router` contract.
-    modifier onlyRouter() {
-        if (msg.sender != router) revert Unauthorized();
+    /// @dev Restricts access to the configured `router` or `leaseManager` settlement modules.
+    modifier onlyAuthorizedSettlement() {
+        if (msg.sender != router && (leaseManager == address(0) || msg.sender != leaseManager)) {
+            revert Unauthorized();
+        }
         _;
     }
 
@@ -136,6 +148,15 @@ contract NodeRevenueToken is ERC20, ReentrancyGuard, INodeRevenueToken {
     }
 
     /// @inheritdoc INodeRevenueToken
+    function setLeaseManager(address leaseManager_) external onlyRegistry {
+        if (leaseManager_ == address(0)) revert ZeroAddress();
+        if (leaseManager != address(0)) revert LeaseManagerAlreadySet();
+
+        leaseManager = leaseManager_;
+        emit LeaseManagerSet(leaseManager_);
+    }
+
+    /// @inheritdoc INodeRevenueToken
     function mint(address to, uint256 amount) external onlyRegistry {
         if (to == address(0)) revert ZeroAddress();
         if (amount == 0) revert ZeroAmount();
@@ -143,7 +164,7 @@ contract NodeRevenueToken is ERC20, ReentrancyGuard, INodeRevenueToken {
     }
 
     /// @inheritdoc INodeRevenueToken
-    function distributeUsdcRevenue(uint256 amount) external onlyRouter nonReentrant {
+    function distributeUsdcRevenue(uint256 amount) external onlyAuthorizedSettlement nonReentrant {
         if (amount == 0) revert ZeroAmount();
         uint256 supply = totalSupply();
         if (supply == 0) revert NoSharesMinted();

@@ -11,6 +11,7 @@ import {
 } from "wagmi";
 import {
   compute402RouterAbi,
+  computeLeaseManagerAbi,
   nodeRegistryAndVaultAbi,
   nodeRevenueTokenAbi,
   usdcAbi,
@@ -22,7 +23,9 @@ import {
 } from "../addresses";
 import {
   EscrowStatus,
+  LeaseStatus,
   type EscrowOnChainInfo,
+  type LeaseOnChainInfo,
   type NodeOnChainInfo,
 } from "../types";
 
@@ -422,6 +425,196 @@ export function useSlashNode(registryAddress: Address = FUJI_DEPLOYMENTS.registr
 
   return {
     slashNode,
+    hash,
+    receipt: receipt.data,
+    isPending,
+    isConfirming: receipt.isLoading,
+    isSuccess: receipt.isSuccess,
+    error: error ?? receipt.error,
+    reset,
+  };
+}
+
+/**
+ * Reads `NodeRegistryAndVault.getHourlyRate(nodeId)` (6-decimal USDC per hour).
+ */
+export function useHourlyRate(nodeId: bigint, options?: { registryAddress?: Address; enabled?: boolean }) {
+  const registryAddress = options?.registryAddress ?? FUJI_DEPLOYMENTS.registry;
+  const enabled = options?.enabled ?? nodeId > 0n;
+
+  return useReadContract({
+    address: registryAddress,
+    abi: nodeRegistryAndVaultAbi,
+    functionName: "getHourlyRate",
+    args: [nodeId],
+    chainId: AVALANCHE_FUJI_CHAIN_ID,
+    query: { enabled },
+  });
+}
+
+/**
+ * Reads `ComputeLeaseManager.getLease(leaseId)` and returns a typed `LeaseOnChainInfo`.
+ */
+export function useLease(leaseId?: Hex, options?: { leaseManagerAddress?: Address }) {
+  const leaseManagerAddress = options?.leaseManagerAddress ?? FUJI_DEPLOYMENTS.leaseManager;
+
+  const query = useReadContract({
+    address: leaseManagerAddress,
+    abi: computeLeaseManagerAbi,
+    functionName: "getLease",
+    args: leaseId ? [leaseId] : undefined,
+    chainId: AVALANCHE_FUJI_CHAIN_ID,
+    query: { enabled: Boolean(leaseId) },
+  });
+
+  const lease = useMemo<LeaseOnChainInfo | undefined>(() => {
+    const raw = query.data;
+    if (!raw) return undefined;
+    return {
+      leaseId: raw.leaseId,
+      nodeId: raw.nodeId,
+      renter: raw.renter,
+      totalEpochs: raw.totalEpochs,
+      settledEpochs: raw.settledEpochs,
+      pricePerEpoch: raw.pricePerEpoch,
+      totalLockedUsdc: raw.totalLockedUsdc,
+      startedAt: raw.startedAt,
+      lastEpochSettledAt: raw.lastEpochSettledAt,
+      workloadType: raw.workloadType,
+      status: Number(raw.status) as LeaseStatus,
+    };
+  }, [query.data]);
+
+  return {
+    ...query,
+    data: lease,
+    lease,
+  };
+}
+
+/**
+ * Write hook to create an escrowed hourly GPU lease on `ComputeLeaseManager`.
+ */
+export function useCreateLease(leaseManagerAddress: Address = FUJI_DEPLOYMENTS.leaseManager) {
+  const { writeContractAsync, data: hash, isPending, error, reset } = useWriteContract();
+  const receipt = useWaitForTransactionReceipt({
+    hash,
+    chainId: AVALANCHE_FUJI_CHAIN_ID,
+  });
+
+  async function createLease(
+    leaseId: Hex,
+    nodeId: bigint,
+    hoursCount: bigint,
+    workloadType: string
+  ): Promise<Hex> {
+    return writeContractAsync({
+      address: leaseManagerAddress,
+      abi: computeLeaseManagerAbi,
+      functionName: "createLease",
+      args: [leaseId, nodeId, hoursCount, workloadType],
+      chainId: AVALANCHE_FUJI_CHAIN_ID,
+    });
+  }
+
+  return {
+    createLease,
+    hash,
+    receipt: receipt.data,
+    isPending,
+    isConfirming: receipt.isLoading,
+    isSuccess: receipt.isSuccess,
+    error: error ?? receipt.error,
+    reset,
+  };
+}
+
+/**
+ * Write hook to settle a completed epoch checkpoint on `ComputeLeaseManager`.
+ */
+export function useSettleEpoch(leaseManagerAddress: Address = FUJI_DEPLOYMENTS.leaseManager) {
+  const { writeContractAsync, data: hash, isPending, error, reset } = useWriteContract();
+  const receipt = useWaitForTransactionReceipt({
+    hash,
+    chainId: AVALANCHE_FUJI_CHAIN_ID,
+  });
+
+  async function settleEpoch(leaseId: Hex, telemetryHash: Hex): Promise<Hex> {
+    return writeContractAsync({
+      address: leaseManagerAddress,
+      abi: computeLeaseManagerAbi,
+      functionName: "settleEpoch",
+      args: [leaseId, telemetryHash],
+      chainId: AVALANCHE_FUJI_CHAIN_ID,
+    });
+  }
+
+  return {
+    settleEpoch,
+    hash,
+    receipt: receipt.data,
+    isPending,
+    isConfirming: receipt.isLoading,
+    isSuccess: receipt.isSuccess,
+    error: error ?? receipt.error,
+    reset,
+  };
+}
+
+/**
+ * Write hook to permissionlessly terminate a stalled GPU lease and refund unspent epochs.
+ */
+export function useTerminateAndRefund(leaseManagerAddress: Address = FUJI_DEPLOYMENTS.leaseManager) {
+  const { writeContractAsync, data: hash, isPending, error, reset } = useWriteContract();
+  const receipt = useWaitForTransactionReceipt({
+    hash,
+    chainId: AVALANCHE_FUJI_CHAIN_ID,
+  });
+
+  async function terminateAndRefund(leaseId: Hex): Promise<Hex> {
+    return writeContractAsync({
+      address: leaseManagerAddress,
+      abi: computeLeaseManagerAbi,
+      functionName: "terminateAndRefund",
+      args: [leaseId],
+      chainId: AVALANCHE_FUJI_CHAIN_ID,
+    });
+  }
+
+  return {
+    terminateAndRefund,
+    hash,
+    receipt: receipt.data,
+    isPending,
+    isConfirming: receipt.isLoading,
+    isSuccess: receipt.isSuccess,
+    error: error ?? receipt.error,
+    reset,
+  };
+}
+
+/**
+ * Write hook for a renter to voluntarily cancel a GPU lease early without penalizing the host.
+ */
+export function useCancelEarly(leaseManagerAddress: Address = FUJI_DEPLOYMENTS.leaseManager) {
+  const { writeContractAsync, data: hash, isPending, error, reset } = useWriteContract();
+  const receipt = useWaitForTransactionReceipt({
+    hash,
+    chainId: AVALANCHE_FUJI_CHAIN_ID,
+  });
+
+  async function cancelEarly(leaseId: Hex): Promise<Hex> {
+    return writeContractAsync({
+      address: leaseManagerAddress,
+      abi: computeLeaseManagerAbi,
+      functionName: "cancelEarly",
+      args: [leaseId],
+      chainId: AVALANCHE_FUJI_CHAIN_ID,
+    });
+  }
+
+  return {
+    cancelEarly,
     hash,
     receipt: receipt.data,
     isPending,

@@ -17,8 +17,11 @@ export const config = {
   port: Number(process.env.PORT || 4000),
   chainId: 43113 as const,
   escrowTtlSeconds: Number(process.env.ESCROW_TTL_SECONDS || FUJI_DEPLOYMENTS.escrowTTLSeconds),
+  epochDurationSeconds: Number(process.env.EPOCH_DURATION_SECONDS || FUJI_DEPLOYMENTS.epochDurationSeconds),
+  heartbeatGraceSeconds: Number(process.env.HEARTBEAT_GRACE_SECONDS || FUJI_DEPLOYMENTS.heartbeatGraceSeconds),
   rpcUrl: envOrDefault(process.env.FUJI_RPC_URL, FUJI_DEPLOYMENTS.rpcUrl),
   routerAddress: envOrDefault<Address>(process.env.ROUTER_ADDRESS, FUJI_DEPLOYMENTS.router),
+  leaseManagerAddress: envOrDefault<Address>(process.env.LEASE_MANAGER_ADDRESS, FUJI_DEPLOYMENTS.leaseManager),
   registryAddress: envOrDefault<Address>(process.env.REGISTRY_ADDRESS, FUJI_DEPLOYMENTS.registry),
   revenueTokenAddress: envOrDefault<Address>(
     process.env.REVENUE_TOKEN_ADDRESS,
@@ -38,4 +41,3 @@ export const config = {
   frontEndUrl: process.env.FRONTEND_URL?.trim() || undefined,
   simulationMode: (process.env.DEMO_SIMULATION_MODE ?? "true").trim().toLowerCase() === "true"
 };
-

@@ -16,20 +16,24 @@ import { connectFujiWallet } from "@/lib/fujiClient";
 import { liveAdapterInstance } from "@/lib/liveAdapter";
 import { createInitialMockSnapshot } from "@/lib/mockAdapter";
 import type {
+  ActiveGpuLease,
   Compute402Snapshot,
   EscrowCountdownState,
   GpuNode,
   PromptMessage,
   ProtocolStats,
   RegisterNodeInput,
+  StartLeaseInput,
   UserWalletState,
   X402StepEvent,
   X402StepId,
 } from "@/lib/types";
 
-export type AppTab = "playground" | "market" | "host";
+export type AppTab = "lease" | "playground" | "market" | "host";
 
 export interface ActionLoadingState {
+  lease: boolean;
+  leaseAction: boolean;
   prompt: boolean;
   toggleNode: boolean;
   buyShares: boolean;
@@ -147,6 +151,7 @@ export interface Compute402ContextValue {
   nodes: GpuNode[];
   wallet: UserWalletState;
   stats: ProtocolStats;
+  activeLease: ActiveGpuLease | null;
   messages: PromptMessage[];
   streamingText: string;
   steps: X402StepsMap;
@@ -164,6 +169,9 @@ export interface Compute402ContextValue {
   setActiveTab: (tab: AppTab) => void;
   toggleDemoSession: () => void;
   toggleConnectWallet: () => Promise<void>;
+  startGpuLease: (input: StartLeaseInput) => Promise<boolean>;
+  terminateAndRefundLease: (leaseId: string) => Promise<boolean>;
+  cancelLeaseEarly: (leaseId: string) => Promise<boolean>;
   executePrompt: (prompt: string) => Promise<boolean>;
   setNodeLoadShedding: (nodeId: string, killed: boolean) => Promise<void>;
   triggerSimulatedFailure: (nodeId: string) => Promise<void>;
@@ -180,6 +188,8 @@ const Compute402Context = React.createContext<Compute402ContextValue | null>(
 );
 
 const INITIAL_LOADING: ActionLoadingState = {
+  lease: false,
+  leaseAction: false,
   prompt: false,
   toggleNode: false,
   buyShares: false,
@@ -237,7 +247,10 @@ export function Compute402Provider({
   const [activeNodeAction, setActiveNodeAction] =
     React.useState<ActiveNodeAction | null>(null);
 
-  const [activeTab, setActiveTabState] = React.useState<AppTab>("playground");
+  const [activeLease, setActiveLease] = React.useState<ActiveGpuLease | null>(
+    null
+  );
+  const [activeTab, setActiveTabState] = React.useState<AppTab>("lease");
   const [hasUnreadDividendTick, setHasUnreadDividendTick] =
     React.useState<boolean>(false);
 
@@ -468,6 +481,154 @@ export function Compute402Provider({
       setLoading((prev) => ({ ...prev, [key]: value }));
     },
     []
+  );
+
+  const startGpuLease = React.useCallback(
+    async (input: StartLeaseInput): Promise<boolean> => {
+      if (inFlightRef.current.has("lease")) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("lease");
+      setActionLoading("lease", true);
+      try {
+        const result = await compute402Adapter.createLease(input, {
+          onLeaseUpdate: (lease) => {
+            if (opGen !== sessionGenRef.current) return;
+            setActiveLease(lease);
+          },
+          onSnapshot: (snapshot) => {
+            if (opGen !== sessionGenRef.current) return;
+            applySnapshot(snapshot);
+          },
+          onEpochSettled: ({ lease, epoch, dividendTickUsdc }) => {
+            if (opGen !== sessionGenRef.current) return;
+            setActProgress((prev) => ({ ...prev, act1Done: true }));
+            if (dividendTickUsdc > 0) {
+              setLastDividendEvent({ delta: dividendTickUsdc, at: Date.now() });
+              if (activeTabRef.current !== "market") {
+                setHasUnreadDividendTick(true);
+              }
+            }
+            showTxToast(
+              "success",
+              `Epoch ${epoch.epochIndex}/${lease.totalEpochs} Settled on Fuji`,
+              `${formatUsdc(epoch.amountUsdc, 4)} split 70/25/5 · +25% IPO vesting unlocked`,
+              epoch.txHash
+            );
+          },
+          onPowerLoss: (lease) => {
+            if (opGen !== sessionGenRef.current) return;
+            toast.warning("POWER_LOSS_DETECTED", {
+              description: `${lease.nodeName} dropped container heartbeats. Refund unlocks after grace window.`,
+            });
+          },
+          onCompleted: (lease) => {
+            if (opGen !== sessionGenRef.current) return;
+            toast.success("GPU Lease Completed", {
+              description: `${lease.nodeName} settled all ${lease.totalEpochs}/${lease.totalEpochs} epochs cleanly.`,
+            });
+          },
+        });
+        if (opGen !== sessionGenRef.current) return false;
+        setActiveLease(result.lease);
+        applySnapshot(result.snapshot);
+        showTxToast(
+          "success",
+          "Sandboxed GPU Lease Launched",
+          `${result.lease.workloadType} on ${result.lease.nodeName} (${formatUsdc(result.lease.totalLockedUsdc, 2)} escrowed)`,
+          result.txHash
+        );
+        return true;
+      } catch (error) {
+        if (opGen !== sessionGenRef.current) return false;
+        const message =
+          error instanceof Error ? error.message : "Failed to launch GPU lease";
+        if (message !== "Demo session was reset.") {
+          toast.error("GPU Lease failed", { description: message });
+        }
+        return false;
+      } finally {
+        inFlightRef.current.delete("lease");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("lease", false);
+        }
+      }
+    },
+    [applySnapshot, ensureSignerReady, setActionLoading]
+  );
+
+  const terminateAndRefundLease = React.useCallback(
+    async (leaseId: string): Promise<boolean> => {
+      if (inFlightRef.current.has("leaseAction")) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("leaseAction");
+      setActionLoading("leaseAction", true);
+      try {
+        const result = await compute402Adapter.terminateAndRefundLease(leaseId);
+        if (opGen !== sessionGenRef.current) return false;
+        setActiveLease(result.lease);
+        applySnapshot(result.snapshot);
+        setActProgress((prev) => ({ ...prev, act2Done: true }));
+        showTxToast(
+          "info",
+          "Power-Cut Refund Claimed (100%)",
+          result.summary,
+          result.txHash
+        );
+        return true;
+      } catch (error) {
+        if (opGen !== sessionGenRef.current) return false;
+        toast.error("Refund unavailable", {
+          description: error instanceof Error ? error.message : "Unknown error",
+        });
+        return false;
+      } finally {
+        inFlightRef.current.delete("leaseAction");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("leaseAction", false);
+        }
+      }
+    },
+    [applySnapshot, ensureSignerReady, setActionLoading]
+  );
+
+  const cancelLeaseEarly = React.useCallback(
+    async (leaseId: string): Promise<boolean> => {
+      if (inFlightRef.current.has("leaseAction")) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("leaseAction");
+      setActionLoading("leaseAction", true);
+      try {
+        const result = await compute402Adapter.cancelLeaseEarly(leaseId);
+        if (opGen !== sessionGenRef.current) return false;
+        setActiveLease(result.lease);
+        applySnapshot(result.snapshot);
+        showTxToast(
+          "info",
+          "Lease Stopped Early",
+          result.summary,
+          result.txHash
+        );
+        return true;
+      } catch (error) {
+        if (opGen !== sessionGenRef.current) return false;
+        toast.error("Early stop failed", {
+          description: error instanceof Error ? error.message : "Unknown error",
+        });
+        return false;
+      } finally {
+        inFlightRef.current.delete("leaseAction");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("leaseAction", false);
+        }
+      }
+    },
+    [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
   const executePrompt = React.useCallback(
@@ -904,6 +1065,7 @@ export function Compute402Provider({
       walletSessionRef.current = restoredSession;
       setWalletSession(restoredSession);
       setMessages([]);
+      setActiveLease(null);
       setStreamingText("");
       setSteps(createIdleSteps());
       setEscrowCountdown(null);
@@ -927,6 +1089,7 @@ export function Compute402Provider({
       nodes,
       wallet,
       stats,
+      activeLease,
       messages,
       streamingText,
       steps,
@@ -944,6 +1107,9 @@ export function Compute402Provider({
       setActiveTab,
       toggleDemoSession,
       toggleConnectWallet,
+      startGpuLease,
+      terminateAndRefundLease,
+      cancelLeaseEarly,
       executePrompt,
       setNodeLoadShedding,
       triggerSimulatedFailure,
@@ -958,6 +1124,7 @@ export function Compute402Provider({
       nodes,
       wallet,
       stats,
+      activeLease,
       messages,
       streamingText,
       steps,
@@ -974,6 +1141,9 @@ export function Compute402Provider({
       setActiveTab,
       toggleDemoSession,
       toggleConnectWallet,
+      startGpuLease,
+      terminateAndRefundLease,
+      cancelLeaseEarly,
       executePrompt,
       setNodeLoadShedding,
       triggerSimulatedFailure,

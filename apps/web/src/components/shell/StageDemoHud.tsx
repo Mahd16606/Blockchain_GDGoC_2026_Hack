@@ -34,9 +34,9 @@ export function StageDemoHud() {
   }, []);
 
   const acts = [
-    { id: "act1", label: "Act 1: Prompt + Dividends", done: actProgress.act1Done },
-    { id: "act2", label: "Act 2: Kill Node A + Refund", done: actProgress.act2Done },
-    { id: "act3", label: "Act 3: 3/3 Slash + Clawback", done: actProgress.act3Done },
+    { id: "act1", label: "Act 1: GPU Lease + Epoch 1", done: actProgress.act1Done },
+    { id: "act2", label: "Act 2: Power Cut + Refund", done: actProgress.act2Done },
+    { id: "act3", label: "Act 3: x402 + Slash/Clawback", done: actProgress.act3Done },
     { id: "act4", label: "Act 4: Register GPU", done: actProgress.act4Done },
   ];
 
@@ -76,7 +76,7 @@ export function StageDemoHud() {
           />
 
           <span className="font-mono text-[10px] text-[#71717A] whitespace-nowrap">
-            1-3 Tabs • Shift+D Hide
+            1-4 Tabs • Shift+D Hide
           </span>
         </motion.aside>
       )}

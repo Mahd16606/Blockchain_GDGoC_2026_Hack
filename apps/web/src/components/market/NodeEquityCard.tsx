@@ -140,11 +140,25 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
             </Badge>
           </div>
 
+          {/* Dual-Yield Pricing Pill Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#27272A]/80 bg-[#09090B]/90 px-3 py-2 text-[11px]">
+            <span className="font-mono font-semibold text-[#10B981] tabular">
+              Lease ${node.hourlyRateUsdc.toFixed(2)}/hr
+            </span>
+            <span className="text-[#3F3F46]">•</span>
+            <span className="font-mono text-[#A1A1AA] tabular">
+              x402 ${node.pricePerPromptUsdc.toFixed(3)}/prompt
+            </span>
+            <span className="rounded-md border border-[#10B981]/30 bg-[#10B981]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#10B981]">
+              Dual-Yield
+            </span>
+          </div>
+
           {/* 3-Column Scannable Core Stats */}
           <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#27272A]/80 bg-[#09090B] p-3">
             <div>
               <p className="text-[10px] font-medium uppercase tracking-wider text-[#A1A1AA]">
-                Live APY
+                Dual APY
               </p>
               <p
                 className={cn(
@@ -175,7 +189,7 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
                 </p>
               ) : (
                 <p className="mt-1 font-mono text-sm font-semibold text-[#FAFAFA] tabular">
-                  {formatAvax(node.lockedBondAvax, 1)}
+                  {formatAvax(node.lockedBondAvax, 2)}
                 </p>
               )}
             </div>
@@ -188,7 +202,7 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
                 Milestone Vesting
               </span>
               <span className="font-mono text-[11px] text-[#FAFAFA] tabular">
-                {node.milestoneCompleted} / {node.milestoneTarget} prompts
+                {Math.round(milestonePct)}% unlocked (+25%/epoch)
               </span>
             </div>
 
