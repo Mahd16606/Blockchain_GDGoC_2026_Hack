@@ -37,7 +37,7 @@ export function LandingHero({
   return (
     <section className="mx-auto max-w-4xl px-6 pb-8 pt-12 text-center">
       {/* Compact Eyebrow Pill */}
-      <div className="inline-flex items-center gap-2 rounded-full border border-[#27272A] bg-[#111114] px-3.5 py-1.5 text-xs font-medium text-[#A1A1AA]">
+      <div className="inline-flex items-center gap-2 rounded-full border border-[#27272A] bg-[#111114]/90 px-3.5 py-1.5 text-xs font-medium text-[#A1A1AA] backdrop-blur-[2px]">
         <span className="relative flex h-2 w-2" aria-hidden="true">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-60" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
@@ -82,7 +82,7 @@ export function LandingHero({
         <div
           role="tablist"
           aria-label="Choose audience view"
-          className="grid w-full max-w-lg grid-cols-2 gap-1.5 rounded-2xl border border-[#27272A] bg-[#111114] p-1.5 sm:inline-grid sm:w-auto sm:max-w-none"
+          className="grid w-full max-w-lg grid-cols-2 gap-1.5 rounded-2xl border border-[#27272A] bg-[#111114]/90 p-1.5 backdrop-blur-[2px] sm:inline-grid sm:w-auto sm:max-w-none"
         >
           {AUDIENCE_OPTIONS.map((option) => {
             const isActive = audience === option.id;

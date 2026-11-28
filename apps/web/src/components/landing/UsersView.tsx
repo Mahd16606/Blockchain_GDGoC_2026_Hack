@@ -105,7 +105,7 @@ export function UsersView() {
           {ONBOARDING_STEPS.map((item) => (
             <div
               key={item.step}
-              className="rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+              className="rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
             >
               <span className="inline-flex rounded-lg border border-[#27272A] bg-[#18181B] px-2 py-0.5 font-mono text-xs font-semibold text-[#10B981] tabular">
                 STEP {item.step}
@@ -136,7 +136,7 @@ export function UsersView() {
             return (
               <div
                 key={feature.title}
-                className="flex flex-col justify-between rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+                className="flex flex-col justify-between rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -183,7 +183,7 @@ export function UsersView() {
             return (
               <div
                 key={benefit.title}
-                className="flex items-start gap-4 rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+                className="flex items-start gap-4 rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
               >
                 <span
                   className={`mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ${benefit.iconColor}`}
