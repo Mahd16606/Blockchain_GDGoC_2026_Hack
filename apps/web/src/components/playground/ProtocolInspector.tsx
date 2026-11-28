@@ -234,6 +234,17 @@ export function ProtocolInspector() {
               <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
                 {summaryEscrow}
               </p>
+              {stepEscrow.txHash && (
+                <a
+                  href={getSnowtraceTxUrl(stepEscrow.txHash)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-1 inline-flex w-fit items-center gap-1 font-mono text-[11px] text-[#F59E0B] transition-colors hover:text-[#FAFAFA] tabular-nums"
+                >
+                  <span>lockEscrow() · {shortenHash(stepEscrow.txHash)}</span>
+                  <ArrowUpRight className="h-3 w-3 shrink-0" />
+                </a>
+              )}
               <StepProofAccordion
                 stepId="escrow_locked"
                 rawPayload={stepEscrow.rawPayload}

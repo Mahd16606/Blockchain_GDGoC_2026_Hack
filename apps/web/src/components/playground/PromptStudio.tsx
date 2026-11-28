@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Check, Loader2, Shield, Zap } from "lucide-react";
+import { ArrowUp, Check, Loader2, Shield, Square, Zap } from "lucide-react";
 import { useCompute402 } from "@/context/Compute402Context";
 import { cn } from "@/lib/utils";
 
@@ -9,8 +9,15 @@ const PRIMARY_NODE_ID = "node-giki-a";
 const BACKUP_NODE_ID = "node-isb-b";
 
 export function PromptStudio() {
-  const { nodes, messages, streamingText, loading, executePrompt } =
-    useCompute402();
+  const {
+    nodes,
+    messages,
+    streamingText,
+    activeStepSummary,
+    loading,
+    executePrompt,
+    cancelPrompt,
+  } = useCompute402();
 
   const [input, setInput] = React.useState("");
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -158,13 +165,24 @@ export function PromptStudio() {
                     />
                   </p>
                 ) : (
-                  <div className="inline-flex items-center gap-2 text-xs text-[#A1A1AA]">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F59E0B]" />
-                    <span>
-                      {isFailoverArmed
-                        ? "Locking escrow & checking Node A..."
-                        : "Locking 8s Fuji escrow..."}
+                  <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#A1A1AA]">
+                    <span className="inline-flex items-center gap-2">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-[#F59E0B]" />
+                      <span>
+                        {activeStepSummary ||
+                          (isFailoverArmed
+                            ? "Locking escrow & checking Node A..."
+                            : "Locking 8s Fuji escrow...")}
+                      </span>
                     </span>
+                    <button
+                      type="button"
+                      onClick={cancelPrompt}
+                      className="inline-flex items-center gap-1 rounded-md border border-[#F43F5E]/40 bg-[#F43F5E]/10 px-2 py-0.5 text-[11px] font-medium text-[#FDA4AF] transition-colors hover:bg-[#F43F5E]/20 cursor-pointer"
+                    >
+                      <Square className="h-2.5 w-2.5 fill-current" />
+                      <span>Stop</span>
+                    </button>
                   </div>
                 )}
               </div>
@@ -190,22 +208,28 @@ export function PromptStudio() {
             className="max-h-[104px] flex-1 resize-none bg-transparent py-1.5 text-sm leading-relaxed text-[#FAFAFA] placeholder:text-[#71717A] focus:outline-none disabled:opacity-50"
           />
 
-          <button
-            type="button"
-            disabled={!input.trim() || loading.prompt}
-            onClick={() => void handleSubmit()}
-            aria-label="Send prompt"
-            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#E84142] px-4 text-xs font-medium text-white transition-all duration-150 hover:bg-[#D63334] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
-          >
-            {loading.prompt ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <>
-                <span>Send</span>
-                <ArrowUp className="h-3.5 w-3.5" />
-              </>
-            )}
-          </button>
+          {loading.prompt ? (
+            <button
+              type="button"
+              onClick={cancelPrompt}
+              aria-label="Stop prompt execution"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#F43F5E]/55 bg-[#F43F5E]/15 px-4 text-xs font-semibold text-[#FDA4AF] transition-all duration-150 hover:bg-[#F43F5E]/25 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F43F5E]/70 cursor-pointer"
+            >
+              <Square className="h-3.5 w-3.5 fill-current" />
+              <span>Stop</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!input.trim()}
+              onClick={() => void handleSubmit()}
+              aria-label="Send prompt"
+              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#E84142] px-4 text-xs font-medium text-white transition-all duration-150 hover:bg-[#D63334] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
+            >
+              <span>Send</span>
+              <ArrowUp className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
       </div>
     </section>

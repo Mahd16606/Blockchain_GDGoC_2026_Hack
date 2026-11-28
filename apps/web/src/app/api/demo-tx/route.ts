@@ -76,6 +76,19 @@ type DemoTxPayload =
       targetRevenueUsdc: number;
       hourlyRateUsdc: number;
     }
+  | {
+      action: "lockPromptEscrow";
+      requestId: Hex;
+      nodeId: number;
+      amountUsdc?: number;
+    }
+  | {
+      action: "capturePromptPayment";
+      requestId: Hex;
+      nodeId: number;
+      responseHash: Hex;
+      clientAckSig?: Hex;
+    }
   | { action: "refundExpired"; requestId: Hex }
   | {
       action: "createLease";
@@ -478,10 +491,134 @@ export async function POST(request: Request) {
       return NextResponse.json({ txHash });
     }
 
+    if (body.action === "lockPromptEscrow") {
+      if (!fujiConfig.routerAddress) {
+        throw new Error("NEXT_PUBLIC_ROUTER_ADDRESS is not configured");
+      }
+
+      const routerUsdc = await publicClient
+        .readContract({
+          address: fujiConfig.routerAddress,
+          abi: COMPUTE402_ROUTER_ABI,
+          functionName: "usdc",
+        })
+        .catch(() => fujiConfig.usdcAddress);
+      const usdcAddr = routerUsdc || fujiConfig.usdcAddress;
+      const amountAtomic = parseUnits(
+        Math.max(0.0001, body.amountUsdc ?? 0.002).toFixed(6),
+        6
+      );
+
+      const [usdcBalance, allowance] = await Promise.all([
+        publicClient.readContract({
+          address: usdcAddr,
+          abi: ERC20_ABI,
+          functionName: "balanceOf",
+          args: [account.address],
+        }),
+        publicClient.readContract({
+          address: usdcAddr,
+          abi: ERC20_ABI,
+          functionName: "allowance",
+          args: [account.address, fujiConfig.routerAddress],
+        }),
+      ]);
+
+      if (usdcBalance < amountAtomic) {
+        throw new Error("ERC20InsufficientBalance");
+      }
+
+      if (allowance < amountAtomic) {
+        const approveAmount =
+          amountAtomic * BigInt(500) > BigInt(1_000_000)
+            ? amountAtomic * BigInt(500)
+            : BigInt(1_000_000);
+        const approveHash = await walletClient.writeContract({
+          address: usdcAddr,
+          abi: ERC20_ABI,
+          functionName: "approve",
+          args: [fujiConfig.routerAddress, approveAmount],
+        });
+        await publicClient.waitForTransactionReceipt({ hash: approveHash });
+      }
+
+      const txHash = await walletClient.writeContract({
+        address: fujiConfig.routerAddress,
+        abi: COMPUTE402_ROUTER_ABI,
+        functionName: "lockEscrow",
+        args: [body.requestId, BigInt(body.nodeId), amountAtomic],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      return NextResponse.json({ txHash, payer: account.address });
+    }
+
+    if (body.action === "capturePromptPayment") {
+      if (!fujiConfig.routerAddress) {
+        throw new Error("NEXT_PUBLIC_ROUTER_ADDRESS is not configured");
+      }
+
+      const sig: Hex =
+        body.clientAckSig ??
+        (await walletClient.signTypedData({
+          account,
+          domain: {
+            name: "Compute402Router",
+            version: "1",
+            chainId: fujiConfig.chainId,
+            verifyingContract: fujiConfig.routerAddress,
+          },
+          types: {
+            DeliveryAck: [
+              { name: "requestId", type: "bytes32" },
+              { name: "responseHash", type: "bytes32" },
+              { name: "nodeId", type: "uint256" },
+            ],
+          },
+          primaryType: "DeliveryAck",
+          message: {
+            requestId: body.requestId,
+            responseHash: body.responseHash,
+            nodeId: BigInt(body.nodeId),
+          },
+        }));
+
+      const txHash = await walletClient.writeContract({
+        address: fujiConfig.routerAddress,
+        abi: COMPUTE402_ROUTER_ABI,
+        functionName: "capturePayment",
+        args: [body.requestId, body.responseHash, sig],
+      });
+      await publicClient.waitForTransactionReceipt({ hash: txHash });
+      return NextResponse.json({ txHash, clientAckSig: sig });
+    }
+
     if (body.action === "refundExpired") {
       if (!fujiConfig.routerAddress) {
         throw new Error("NEXT_PUBLIC_ROUTER_ADDRESS is not configured");
       }
+
+      const [, , , expiresAtSec, status] = await publicClient
+        .readContract({
+          address: fujiConfig.routerAddress,
+          abi: COMPUTE402_ROUTER_ABI,
+          functionName: "escrows",
+          args: [body.requestId],
+        })
+        .catch(() => [account.address, ZERO, ZERO, ZERO, 1] as const);
+
+      if (Number(status) !== 1) {
+        throw new Error("EscrowNotLocked");
+      }
+
+      const latestBlock = await publicClient.getBlock();
+      if (latestBlock.timestamp < expiresAtSec) {
+        const waitMs = Math.min(
+          12_000,
+          Number(expiresAtSec - latestBlock.timestamp) * 1000 + 1200
+        );
+        await new Promise((resolve) => setTimeout(resolve, waitMs));
+      }
+
       const txHash = await walletClient.writeContract({
         address: fujiConfig.routerAddress,
         abi: COMPUTE402_ROUTER_ABI,

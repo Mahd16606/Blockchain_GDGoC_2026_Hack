@@ -87,8 +87,11 @@ export function normalizeWeb3Error(error: unknown): string {
 
   const lower = raw.toLowerCase();
 
-  if (lower.includes("user rejected") || lower.includes("4001")) {
+  if (lower.includes("user rejected") || lower.includes("4001") || lower.includes("action_rejected")) {
     return "Transaction rejected in wallet";
+  }
+  if (lower.includes("timed out") || lower.includes("waitfortransactionreceipt") || lower.includes("timeout")) {
+    return "Transaction timed out waiting for confirmation — please retry";
   }
   if (lower.includes("slashthresholdnotmet")) {
     return "Requires 3/3 failures before slashing";
