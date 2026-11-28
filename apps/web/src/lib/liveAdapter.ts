@@ -937,7 +937,7 @@ class LiveCompute402Adapter implements ICompute402Adapter {
       }
 
       const numericId = uiIdToNumericId(targetNode.id);
-      const hours = Math.max(1, Math.min(4, Math.round(input.hours)));
+      const hours = Math.max(1, Math.min(24, Math.round(input.hours)));
       const leaseId = keccak256(
         toBytes(`c402-lease:${numericId}:${Date.now()}:${Math.random()}`)
       );
@@ -1026,9 +1026,9 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         pricePerEpochUsdc,
         totalLockedUsdc,
         containerId,
-        jupyterUrl: `https://sandbox.compute402.dev/${containerId}/lab?token=${jupyterToken}`,
+        jupyterUrl: `https://sandbox.serac.gpu/${containerId}/lab?token=${jupyterToken}`,
         jupyterToken,
-        sshCommand: `ssh -p ${22040 + numericId} root@sandbox.compute402.dev # ${containerId}`,
+        sshCommand: `ssh serac@${gpuTag}.serac.gpu -p ${22040 + numericId} # ${containerId}`,
         createTxHash,
         status: "active",
         startedAt: now,
@@ -1208,6 +1208,124 @@ class LiveCompute402Adapter implements ICompute402Adapter {
       callbacks.onLeaseUpdate(this.cloneLease(lease));
 
       return { lease: this.cloneLease(lease), txHash: createTxHash, snapshot };
+    } catch (error) {
+      throw new Error(normalizeWeb3Error(error));
+    }
+  }
+
+  async extendLease(
+    leaseId: string,
+    extraHours: number
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; addedUsdc: number }> {
+    try {
+      if (!this.activeLease || this.activeLease.leaseId !== leaseId) {
+        throw new Error("Active GPU lease not found");
+      }
+      const lease = this.activeLease;
+      if (lease.status !== "active") {
+        throw new Error("Only active leases can be extended");
+      }
+      if (!fujiConfig.leaseManagerAddress || !fujiConfig.registryAddress) {
+        throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
+      }
+
+      const addHours = Math.max(1, Math.min(24, Math.round(extraHours)));
+      const numericId = uiIdToNumericId(lease.nodeId);
+      const extLeaseId = keccak256(
+        toBytes(`c402-ext:${leaseId}:${Date.now()}:${Math.random()}`)
+      );
+
+      let txHash: Hex;
+      if (this.signer.useDemoSession) {
+        const res = await callDemoTx<{ txHash: Hex }>({
+          action: "createLease",
+          leaseId: extLeaseId,
+          nodeId: numericId,
+          hoursCount: addHours,
+          workloadType: `${lease.workloadType} (+${addHours}h)`,
+        });
+        txHash = res.txHash;
+      } else {
+        const account = this.signer.browserAddress;
+        if (!account) throw new Error("Connect wallet first");
+        const walletClient = await getBrowserWalletClient(account);
+        const hourlyRate = await publicClient.readContract({
+          address: fujiConfig.registryAddress,
+          abi: NODE_REGISTRY_AND_VAULT_ABI,
+          functionName: "getHourlyRate",
+          args: [BigInt(numericId)],
+        });
+        const totalCost = (hourlyRate / BigInt(4)) * BigInt(addHours * 4);
+        const allowance = await publicClient.readContract({
+          address: fujiConfig.usdcAddress,
+          abi: ERC20_ABI,
+          functionName: "allowance",
+          args: [account, fujiConfig.leaseManagerAddress],
+        });
+        if (allowance < totalCost) {
+          const approveHash = await walletClient.writeContract({
+            address: fujiConfig.usdcAddress,
+            abi: ERC20_ABI,
+            functionName: "approve",
+            args: [fujiConfig.leaseManagerAddress, totalCost],
+            account,
+            chain: avalancheFuji,
+          });
+          await publicClient.waitForTransactionReceipt({ hash: approveHash });
+        }
+        txHash = await walletClient.writeContract({
+          address: fujiConfig.leaseManagerAddress,
+          abi: COMPUTE_LEASE_MANAGER_ABI,
+          functionName: "createLease",
+          args: [
+            extLeaseId,
+            BigInt(numericId),
+            BigInt(addHours),
+            `${lease.workloadType} (+${addHours}h)`,
+          ],
+          account,
+          chain: avalancheFuji,
+        });
+        await publicClient.waitForTransactionReceipt({ hash: txHash });
+      }
+
+      const addEpochs = addHours * 4;
+      const addedUsdc = round(addEpochs * lease.pricePerEpochUsdc, 4);
+      const startIdx = lease.totalEpochs;
+      for (let i = 0; i < addEpochs; i += 1) {
+        lease.epochs.push({
+          epochIndex: startIdx + i + 1,
+          status: "escrowed",
+          amountUsdc: lease.pricePerEpochUsdc,
+          hostUsdc: round(lease.pricePerEpochUsdc * 0.7, 6),
+          shareholderUsdc: round(lease.pricePerEpochUsdc * 0.25, 6),
+          treasuryUsdc: round(lease.pricePerEpochUsdc * 0.05, 6),
+        });
+      }
+      lease.hours += addHours;
+      lease.totalEpochs += addEpochs;
+      lease.totalLockedUsdc = round(lease.totalLockedUsdc + addedUsdc, 4);
+      lease.logs.push({
+        id: `log-ext-${Date.now()}`,
+        timestamp: Date.now(),
+        level: "info",
+        message: `Extended lease by +${addHours}h on Fuji (+$${addedUsdc.toFixed(2)} USDC)`,
+        txHash,
+      });
+
+      this.txCounter += 1;
+      const snapshot = await this.getInitialSnapshot();
+      const cloned = this.cloneLease(lease);
+      this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+      this.activeLeaseCallbacks?.onSnapshot(snapshot);
+
+      return {
+        txHash,
+        lease: cloned,
+        addedUsdc,
+        summary: `Added +${addHours} Hr (+$${addedUsdc.toFixed(2)} USDC) on ${lease.nodeName}`,
+        snapshot,
+      };
     } catch (error) {
       throw new Error(normalizeWeb3Error(error));
     }

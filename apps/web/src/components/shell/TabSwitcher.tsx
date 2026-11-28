@@ -55,7 +55,7 @@ export function TabSwitcher({ className }: { className?: string }) {
     <nav
       aria-label="Primary workspace tabs"
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-full border border-[#27272A] bg-[#111114] p-1",
+        "inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-[#27272A] bg-[#111114] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         className
       )}
     >
@@ -71,7 +71,7 @@ export function TabSwitcher({ className }: { className?: string }) {
             aria-selected={isActive}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer select-none",
+              "relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer select-none sm:px-3.5 sm:text-xs",
               isActive
                 ? "text-[#FAFAFA]"
                 : "text-[#A1A1AA] hover:text-[#FAFAFA]"

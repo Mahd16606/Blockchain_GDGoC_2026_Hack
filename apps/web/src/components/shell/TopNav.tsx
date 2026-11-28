@@ -8,8 +8,8 @@ import { WalletPopover } from "@/components/shell/WalletPopover";
 export function TopNav() {
   return (
     <header className="sticky top-0 z-40 border-b border-[#27272A]/80 bg-[#09090B]/90 backdrop-blur-md">
-      <div className="mx-auto w-full max-w-6xl px-6">
-        <div className="flex h-16 items-center justify-between gap-4 md:grid md:grid-cols-3">
+      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
+        <div className="flex h-16 items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
           {/* Left: Minimal Brand Mark */}
           <div className="flex items-center">
             <Link

@@ -4,9 +4,11 @@ import * as React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BlockchainBackground } from "@/components/landing/BlockchainBackground";
-import { InteractiveDemoSection } from "@/components/landing/InteractiveDemoSection";
+import { FeaturesGrid } from "@/components/landing/FeaturesGrid";
+import { LandingFaq } from "@/components/landing/LandingFaq";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { LandingNav } from "@/components/landing/LandingNav";
+import { LiveSyncSandbox } from "@/components/landing/LiveSyncSandbox";
 import { ValueComparisonSection } from "@/components/landing/ValueComparisonSection";
 
 export default function LandingPage() {
@@ -15,28 +17,39 @@ export default function LandingPage() {
       <BlockchainBackground />
 
       <div className="relative z-10 flex min-h-screen w-full flex-col">
+        {/* 1. Top Announcement Ribbon + Crisp Sticky Nav */}
         <LandingNav />
 
-        <main className="w-full flex-1 space-y-10 overflow-x-hidden pb-12 sm:space-y-16 sm:pb-16">
-          {/* Sections 1 & 2: Simplified 1-Line Problem + 1-Line Solution Hero */}
+        <main className="w-full flex-1 space-y-14 overflow-x-hidden pb-14 sm:space-y-20 sm:pb-20">
+          {/* 2. High-Impact Conversion Hero */}
           <LandingHero />
 
-          {/* Section 3: Interactive "How It Works" Live Demo */}
-          <InteractiveDemoSection />
+          {/* 3. Signature StyleUI-Inspired Interactive Dual-Pane Sandbox */}
+          <LiveSyncSandbox />
 
-          {/* Section 4: Why Avalanche Profits & Why Users Pay Less */}
+          {/* 4. Clean 6-Card Feature Grid */}
+          <FeaturesGrid />
+
+          {/* 5. Dual-Card Value Split: Users vs. Avalanche */}
           <ValueComparisonSection />
 
-          {/* Compact Closing CTA Banner */}
-          <section className="mx-auto w-full max-w-5xl px-4 sm:px-6">
-            <div className="rounded-2xl border border-[#27272A] bg-[#111114]/90 px-4 py-7 text-center backdrop-blur-[2px] sm:px-10 sm:py-10">
-              <h2 className="text-lg font-semibold tracking-tight text-[#FAFAFA] sm:text-2xl">
-                Ready to lease a GPU, run AI, or earn live USDC dividends?
+          {/* 6. Clean 4-Item FAQ Accordion */}
+          <LandingFaq />
+
+          {/* Closing Conversion Card */}
+          <section className="mx-auto w-full max-w-4xl px-4 sm:px-6">
+            <div className="rounded-2xl border border-[#27272A] bg-[#111114]/95 p-6 text-center backdrop-blur-[2px] sm:p-10">
+              <h2 className="text-2xl font-semibold tracking-tight text-[#FAFAFA] sm:text-3xl">
+                Ready to try the Airbnb of GPUs?
               </h2>
-              <div className="mx-auto mt-5 flex w-full max-w-sm justify-center sm:mt-6 sm:max-w-none">
+              <p className="mx-auto mt-2.5 max-w-xl text-sm leading-relaxed text-[#A1A1AA] sm:text-base">
+                Start an hourly lease, test load-shedding failover, or buy $5
+                GPU shares live on Avalanche Fuji.
+              </p>
+              <div className="mx-auto mt-6 flex w-full max-w-sm justify-center sm:max-w-none">
                 <Link
                   href="/app"
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#E84142] px-7 text-sm font-medium text-white transition-colors hover:bg-[#D63334] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:w-auto"
+                  className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-[#E84142] px-8 text-sm font-semibold text-white transition-colors hover:bg-[#D63334] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:w-auto sm:text-base"
                 >
                   <span>Login Right Now</span>
                   <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />

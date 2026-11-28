@@ -3,7 +3,7 @@
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { HostView } from "@/components/host/HostView";
-import { LeaseView } from "@/components/lease/LeaseView";
+import { GpuLeaseView } from "@/components/lease/GpuLeaseView";
 import { MarketView } from "@/components/market/MarketView";
 import { PlaygroundView } from "@/components/playground/PlaygroundView";
 import { ProtocolStatsRibbon } from "@/components/shell/ProtocolStatsRibbon";
@@ -20,7 +20,7 @@ export default function WorkspacePage() {
       <TopNav />
       <TelemetryBar />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-5">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeTab}
@@ -29,7 +29,7 @@ export default function WorkspacePage() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
           >
-            {activeTab === "lease" && <LeaseView />}
+            {activeTab === "lease" && <GpuLeaseView />}
             {activeTab === "playground" && <PlaygroundView />}
             {activeTab === "market" && <MarketView />}
             {activeTab === "host" && <HostView />}

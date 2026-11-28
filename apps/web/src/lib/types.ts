@@ -235,6 +235,10 @@ export interface ICompute402Adapter {
     input: StartLeaseInput,
     callbacks: LeaseCallbacks
   ): Promise<{ lease: ActiveGpuLease; txHash: string; snapshot: Compute402Snapshot }>;
+  extendLease(
+    leaseId: string,
+    extraHours: number
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; addedUsdc: number }>;
   terminateAndRefundLease(
     leaseId: string
   ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }>;

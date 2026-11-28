@@ -246,7 +246,7 @@ class MockCompute402Adapter implements ICompute402Adapter {
       throw new Error(`${node.name} is offline or slashed — choose a healthy GPU.`);
     }
 
-    const hours = Math.max(1, Math.min(4, Math.round(input.hours)));
+    const hours = Math.max(1, Math.min(24, Math.round(input.hours)));
     const totalEpochs = hours * 4;
     const pricePerEpochUsdc = round(node.hourlyRateUsdc / 4, 6);
     const totalLockedUsdc = round(pricePerEpochUsdc * totalEpochs, 6);
@@ -294,9 +294,9 @@ class MockCompute402Adapter implements ICompute402Adapter {
       pricePerEpochUsdc,
       totalLockedUsdc,
       containerId,
-      jupyterUrl: `https://sandbox.compute402.dev/${containerId}/lab?token=${jupyterToken}`,
+      jupyterUrl: `https://sandbox.serac.gpu/${containerId}/lab?token=${jupyterToken}`,
       jupyterToken,
-      sshCommand: `ssh -p 22041 root@sandbox.compute402.dev # ${containerId}`,
+      sshCommand: `ssh serac@${gpuTag}.serac.gpu -p 4022 # ${containerId}`,
       createTxHash,
       status: "active",
       startedAt: now,
@@ -472,6 +472,69 @@ class MockCompute402Adapter implements ICompute402Adapter {
     return { lease: this.cloneLease(lease), txHash: createTxHash, snapshot };
   }
 
+  async extendLease(
+    leaseId: string,
+    extraHours: number
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; addedUsdc: number }> {
+    if (!this.activeLease || this.activeLease.leaseId !== leaseId) {
+      throw new Error("Active GPU lease not found.");
+    }
+    const lease = this.activeLease;
+    if (lease.status !== "active") {
+      throw new Error("Only running leases can be extended.");
+    }
+
+    const addHours = Math.max(1, Math.min(24, Math.round(extraHours)));
+    const addEpochs = addHours * 4;
+    const addedUsdc = round(addEpochs * lease.pricePerEpochUsdc, 4);
+
+    if (this.state.wallet.usdcBalance < addedUsdc) {
+      throw new Error("Insufficient USDC balance to extend GPU lease.");
+    }
+
+    await sleep(260);
+
+    const txHash = generateMockTxHash();
+    const startIdx = lease.totalEpochs;
+    for (let i = 0; i < addEpochs; i += 1) {
+      lease.epochs.push({
+        epochIndex: startIdx + i + 1,
+        status: "escrowed",
+        amountUsdc: lease.pricePerEpochUsdc,
+        hostUsdc: round(lease.pricePerEpochUsdc * OPERATOR_SHARE_RATIO, 6),
+        shareholderUsdc: round(lease.pricePerEpochUsdc * SHAREHOLDER_SHARE_RATIO, 6),
+        treasuryUsdc: round(lease.pricePerEpochUsdc * TREASURY_SHARE_RATIO, 6),
+      });
+    }
+
+    lease.hours += addHours;
+    lease.totalEpochs += addEpochs;
+    lease.totalLockedUsdc = round(lease.totalLockedUsdc + addedUsdc, 4);
+    lease.logs.push({
+      id: `log-ext-${Date.now()}`,
+      timestamp: Date.now(),
+      level: "info",
+      message: `Extended lease by +${addHours}h (+$${addedUsdc.toFixed(2)} USDC locked in escrow)`,
+      txHash,
+    });
+
+    this.state.wallet.usdcBalance = round(this.state.wallet.usdcBalance - addedUsdc, 4);
+    this.state.stats.totalFujiTxs += 1;
+
+    const snapshot = this.getSnapshot();
+    const cloned = this.cloneLease(lease);
+    this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+    this.activeLeaseCallbacks?.onSnapshot(snapshot);
+
+    return {
+      txHash,
+      lease: cloned,
+      addedUsdc,
+      summary: `Added +${addHours} Hr (+$${addedUsdc.toFixed(2)} USDC) on ${lease.nodeName}`,
+      snapshot,
+    };
+  }
+
   async terminateAndRefundLease(
     leaseId: string
   ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }> {
@@ -547,9 +610,31 @@ class MockCompute402Adapter implements ICompute402Adapter {
     await sleep(280);
     this.stopLeaseTimer();
 
+    const txHash = generateMockTxHash();
+
+    // If stopped before the first 10s checkpoint completed, settle elapsed usage on epoch 1
+    // so hosts, shareholders, and the treasury reflect live usage immediately while refunding the rest.
+    if (lease.settledEpochs === 0 && lease.totalEpochs > 1) {
+      const cp = lease.epochs[0];
+      cp.status = "settled";
+      cp.txHash = txHash;
+      cp.settledAt = Date.now();
+      lease.settledEpochs = 1;
+
+      const targetNode = this.state.nodes.find((n) => n.id === lease.nodeId);
+      if (targetNode) {
+        targetNode.earnedUsdc = round(targetNode.earnedUsdc + cp.hostUsdc, 4);
+      }
+      this.state.stats.protocolTreasuryUsdc = round(
+        this.state.stats.protocolTreasuryUsdc + cp.treasuryUsdc,
+        6
+      );
+      this.state.stats.protocolRevenueUsdc = this.state.stats.protocolTreasuryUsdc;
+      this.bumpUserDividends(lease.nodeId, cp.shareholderUsdc);
+    }
+
     const unspentEpochs = lease.totalEpochs - lease.settledEpochs;
     const refundedUsdc = round(unspentEpochs * lease.pricePerEpochUsdc, 4);
-    const txHash = generateMockTxHash();
 
     for (let i = lease.settledEpochs; i < lease.totalEpochs; i += 1) {
       lease.epochs[i].status = "refunded";

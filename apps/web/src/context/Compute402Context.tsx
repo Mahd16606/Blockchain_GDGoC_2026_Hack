@@ -170,6 +170,7 @@ export interface Compute402ContextValue {
   toggleDemoSession: () => void;
   toggleConnectWallet: () => Promise<void>;
   startGpuLease: (input: StartLeaseInput) => Promise<boolean>;
+  extendGpuLease: (leaseId: string, extraHours?: number) => Promise<boolean>;
   terminateAndRefundLease: (leaseId: string) => Promise<boolean>;
   cancelLeaseEarly: (leaseId: string) => Promise<boolean>;
   executePrompt: (prompt: string) => Promise<boolean>;
@@ -558,6 +559,42 @@ export function Compute402Provider({
     [applySnapshot, ensureSignerReady, setActionLoading]
   );
 
+  const extendGpuLease = React.useCallback(
+    async (leaseId: string, extraHours = 1): Promise<boolean> => {
+      if (inFlightRef.current.has("leaseAction")) return false;
+      if (!ensureSignerReady()) return false;
+
+      const opGen = sessionGenRef.current;
+      inFlightRef.current.add("leaseAction");
+      setActionLoading("leaseAction", true);
+      try {
+        const result = await compute402Adapter.extendLease(leaseId, extraHours);
+        if (opGen !== sessionGenRef.current) return false;
+        setActiveLease(result.lease);
+        applySnapshot(result.snapshot);
+        showTxToast(
+          "success",
+          `Extended GPU Lease (+${extraHours} Hr)`,
+          result.summary,
+          result.txHash
+        );
+        return true;
+      } catch (error) {
+        if (opGen !== sessionGenRef.current) return false;
+        toast.error("Lease extension failed", {
+          description: error instanceof Error ? error.message : "Unknown error",
+        });
+        return false;
+      } finally {
+        inFlightRef.current.delete("leaseAction");
+        if (opGen === sessionGenRef.current) {
+          setActionLoading("leaseAction", false);
+        }
+      }
+    },
+    [applySnapshot, ensureSignerReady, setActionLoading]
+  );
+
   const terminateAndRefundLease = React.useCallback(
     async (leaseId: string): Promise<boolean> => {
       if (inFlightRef.current.has("leaseAction")) return false;
@@ -604,13 +641,22 @@ export function Compute402Provider({
       inFlightRef.current.add("leaseAction");
       setActionLoading("leaseAction", true);
       try {
+        const prevClaimable = baseWallet.claimableDividendsUsdc;
         const result = await compute402Adapter.cancelLeaseEarly(leaseId);
         if (opGen !== sessionGenRef.current) return false;
         setActiveLease(result.lease);
         applySnapshot(result.snapshot);
+        const divDelta =
+          result.snapshot.wallet.claimableDividendsUsdc - prevClaimable;
+        if (divDelta > 0.00001) {
+          setLastDividendEvent({ delta: divDelta, at: Date.now() });
+          if (activeTabRef.current !== "market") {
+            setHasUnreadDividendTick(true);
+          }
+        }
         showTxToast(
           "info",
-          "Lease Stopped Early",
+          "Lease Stopped & Unused Refunded",
           result.summary,
           result.txHash
         );
@@ -628,7 +674,7 @@ export function Compute402Provider({
         }
       }
     },
-    [applySnapshot, ensureSignerReady, setActionLoading]
+    [applySnapshot, baseWallet.claimableDividendsUsdc, ensureSignerReady, setActionLoading]
   );
 
   const executePrompt = React.useCallback(
@@ -1108,6 +1154,7 @@ export function Compute402Provider({
       toggleDemoSession,
       toggleConnectWallet,
       startGpuLease,
+      extendGpuLease,
       terminateAndRefundLease,
       cancelLeaseEarly,
       executePrompt,
@@ -1142,6 +1189,7 @@ export function Compute402Provider({
       toggleDemoSession,
       toggleConnectWallet,
       startGpuLease,
+      extendGpuLease,
       terminateAndRefundLease,
       cancelLeaseEarly,
       executePrompt,
