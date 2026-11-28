@@ -15,6 +15,7 @@ import { privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { avalancheFuji } from "viem/chains";
 import {
   compute402RouterAbi,
+  computeLeaseManagerAbi,
   nodeRegistryAndVaultAbi,
   usdcAbi,
 } from "./abis";
@@ -32,8 +33,10 @@ import {
 } from "./signing";
 import {
   EscrowStatus,
+  LeaseStatus,
   type Compute402DeploymentConfig,
   type EscrowOnChainInfo,
+  type LeaseOnChainInfo,
   type NodeOnChainInfo,
   type SignedEIP3009Authorization,
   type TxExecutionResult,
@@ -100,6 +103,17 @@ export interface DemoAgentClient {
   slashNode: (nodeId: bigint) => Promise<TxExecutionResult>;
   buyShares: (nodeId: bigint, wholeShares: bigint) => Promise<TxExecutionResult>;
   clawbackUnvested: (nodeId: bigint, shareAmount: bigint) => Promise<TxExecutionResult>;
+  getHourlyRate: (nodeId: bigint) => Promise<bigint>;
+  getLease: (leaseId: Hex) => Promise<LeaseOnChainInfo>;
+  createLease: (
+    leaseId: Hex,
+    nodeId: bigint,
+    hoursCount: bigint,
+    workloadType: string
+  ) => Promise<TxExecutionResult>;
+  settleEpoch: (leaseId: Hex, telemetryHash: Hex) => Promise<TxExecutionResult>;
+  terminateAndRefund: (leaseId: Hex) => Promise<TxExecutionResult>;
+  cancelEarly: (leaseId: Hex) => Promise<TxExecutionResult>;
 }
 
 function isBytes32Hex(value: string): value is Hex {
@@ -374,6 +388,92 @@ export function createDemoAgentClient(
         abi: nodeRegistryAndVaultAbi,
         functionName: "clawbackUnvested",
         args: [nodeId, shareAmount],
+      });
+      return finalizeTx(hash);
+    },
+
+    async getHourlyRate(nodeId: bigint): Promise<bigint> {
+      return publicClient.readContract({
+        address: deployments.registry,
+        abi: nodeRegistryAndVaultAbi,
+        functionName: "getHourlyRate",
+        args: [nodeId],
+      });
+    },
+
+    async getLease(leaseId: Hex): Promise<LeaseOnChainInfo> {
+      const raw = await publicClient.readContract({
+        address: deployments.leaseManager,
+        abi: computeLeaseManagerAbi,
+        functionName: "getLease",
+        args: [leaseId],
+      });
+      return {
+        leaseId: raw.leaseId,
+        nodeId: raw.nodeId,
+        renter: raw.renter,
+        totalEpochs: raw.totalEpochs,
+        settledEpochs: raw.settledEpochs,
+        pricePerEpoch: raw.pricePerEpoch,
+        totalLockedUsdc: raw.totalLockedUsdc,
+        startedAt: raw.startedAt,
+        lastEpochSettledAt: raw.lastEpochSettledAt,
+        workloadType: raw.workloadType,
+        status: Number(raw.status) as LeaseStatus,
+      };
+    },
+
+    async createLease(
+      leaseId: Hex,
+      nodeId: bigint,
+      hoursCount: bigint,
+      workloadType: string
+    ): Promise<TxExecutionResult> {
+      const hourlyRate = await publicClient.readContract({
+        address: deployments.registry,
+        abi: nodeRegistryAndVaultAbi,
+        functionName: "getHourlyRate",
+        args: [nodeId],
+      });
+      const pricePerEpoch = hourlyRate / 4n;
+      const totalCost = pricePerEpoch * hoursCount * 4n;
+      await ensureUsdcAllowance(deployments.leaseManager, totalCost);
+
+      const hash = await walletClient.writeContract({
+        address: deployments.leaseManager,
+        abi: computeLeaseManagerAbi,
+        functionName: "createLease",
+        args: [leaseId, nodeId, hoursCount, workloadType],
+      });
+      return finalizeTx(hash);
+    },
+
+    async settleEpoch(leaseId: Hex, telemetryHash: Hex): Promise<TxExecutionResult> {
+      const hash = await walletClient.writeContract({
+        address: deployments.leaseManager,
+        abi: computeLeaseManagerAbi,
+        functionName: "settleEpoch",
+        args: [leaseId, telemetryHash],
+      });
+      return finalizeTx(hash);
+    },
+
+    async terminateAndRefund(leaseId: Hex): Promise<TxExecutionResult> {
+      const hash = await walletClient.writeContract({
+        address: deployments.leaseManager,
+        abi: computeLeaseManagerAbi,
+        functionName: "terminateAndRefund",
+        args: [leaseId],
+      });
+      return finalizeTx(hash);
+    },
+
+    async cancelEarly(leaseId: Hex): Promise<TxExecutionResult> {
+      const hash = await walletClient.writeContract({
+        address: deployments.leaseManager,
+        abi: computeLeaseManagerAbi,
+        functionName: "cancelEarly",
+        args: [leaseId],
       });
       return finalizeTx(hash);
     },

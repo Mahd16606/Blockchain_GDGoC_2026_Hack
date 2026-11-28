@@ -12,9 +12,22 @@ import {
 } from "viem";
 import { avalancheFuji } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
-import { Compute402RouterAbi, FUJI_DEPLOYMENTS, FujiUsdcAbi } from "./abi.js";
+import {
+  Compute402RouterAbi,
+  ComputeLeaseManagerAbi,
+  FUJI_DEPLOYMENTS,
+  FujiUsdcAbi,
+  NodeRegistryAndVaultAbi
+} from "./abi.js";
 import { generateRequestId, signDeliveryAck } from "./signer.js";
-import type { InferenceResult, NodeEndpointConfig, ProtocolTraceEvent, X402Challenge } from "./types.js";
+import type {
+  GpuLeaseResult,
+  InferenceResult,
+  NodeEndpointConfig,
+  ProtocolTraceEvent,
+  StartGpuLeaseOptions,
+  X402Challenge
+} from "./types.js";
 
 const DEFAULT_ESCROW_TTL_MS = FUJI_DEPLOYMENTS.escrowTTLSeconds * 1000; // 8000ms on Fuji
 const REFUND_BLOCK_BUFFER_MS = 1500; // +1500ms buffer = 9500ms default so refundExpired never reverts early
@@ -24,6 +37,8 @@ export interface Compute402ClientConfig {
   baseUrl?: string;
   nodes?: NodeEndpointConfig[];
   routerAddress?: Address;
+  leaseManagerAddress?: Address;
+  registryAddress?: Address;
   usdcAddress?: Address;
   rpcUrl?: string;
   privateKey?: Hex;
@@ -42,6 +57,8 @@ export class Compute402Client {
   private readonly baseUrl: string;
   private readonly nodes: NodeEndpointConfig[];
   private readonly routerAddress: Address;
+  private readonly leaseManagerAddress: Address;
+  private readonly registryAddress: Address;
   private readonly usdcAddress: Address;
   private readonly rpcUrl: string;
   private readonly account?: PrivateKeyAccount;
@@ -60,6 +77,14 @@ export class Compute402Client {
       config.routerAddress && config.routerAddress !== "0x0000000000000000000000000000000000000000"
         ? config.routerAddress
         : FUJI_DEPLOYMENTS.router;
+    this.leaseManagerAddress =
+      config.leaseManagerAddress && config.leaseManagerAddress !== "0x0000000000000000000000000000000000000000"
+        ? config.leaseManagerAddress
+        : FUJI_DEPLOYMENTS.leaseManager;
+    this.registryAddress =
+      config.registryAddress && config.registryAddress !== "0x0000000000000000000000000000000000000000"
+        ? config.registryAddress
+        : FUJI_DEPLOYMENTS.registry;
     this.usdcAddress =
       config.usdcAddress && config.usdcAddress !== "0x0000000000000000000000000000000000000000"
         ? config.usdcAddress
@@ -360,6 +385,120 @@ export class Compute402Client {
       return { ...body, requestId, txHash: ackBody.txHash, trace };
     }
     throw new Error("All GPU nodes failed");
+  }
+
+  /**
+   * Starts a sandboxed hourly GPU lease: escrows USDC in `ComputeLeaseManager.createLease`
+   * on Avalanche Fuji and provisions an isolated Docker/Jupyter/SSH session on the node gateway.
+   */
+  async startGpuLease(options: StartGpuLeaseOptions): Promise<GpuLeaseResult> {
+    const leaseId = generateRequestId(`lease-node-${options.nodeId}`);
+    const hoursCount = Math.max(1, Math.min(24, Math.round(options.hours)));
+    let createTxHash: Hex;
+
+    if (this.simulationMode) {
+      createTxHash = keccak256(toBytes(`sim-lease-create:${leaseId}:${options.nodeId}:${Date.now()}`));
+    } else {
+      if (!this.walletClient || !this.account) {
+        throw new Error("privateKey is required for live Fuji GPU leasing");
+      }
+      const hourlyRate = await this.publicClient.readContract({
+        address: this.registryAddress,
+        abi: NodeRegistryAndVaultAbi,
+        functionName: "getHourlyRate",
+        args: [BigInt(options.nodeId)]
+      });
+      const pricePerEpoch = hourlyRate / 4n;
+      const totalCost = pricePerEpoch * BigInt(hoursCount * 4);
+      await this.ensureUsdcAllowance(this.usdcAddress, this.leaseManagerAddress, totalCost);
+
+      createTxHash = await this.walletClient.writeContract({
+        address: this.leaseManagerAddress,
+        abi: ComputeLeaseManagerAbi,
+        functionName: "createLease",
+        args: [leaseId, BigInt(options.nodeId), BigInt(hoursCount), options.workloadType],
+        account: this.account,
+        chain: avalancheFuji
+      });
+      await this.publicClient.waitForTransactionReceipt({ hash: createTxHash });
+    }
+
+    const res = await fetch(`${this.baseUrl}/leases/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        leaseId,
+        nodeId: options.nodeId,
+        hours: hoursCount,
+        workloadType: options.workloadType,
+        createTxHash,
+        renter: this.account?.address
+      })
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `Failed to provision sandboxed lease (HTTP ${res.status})`);
+    }
+    return (await res.json()) as GpuLeaseResult;
+  }
+
+  /**
+   * Permissionlessly terminates a stalled GPU lease after a missed heartbeat window,
+   * refunding 100% of unspent epochs on-chain and incrementing the node's failure strike.
+   */
+  async terminateLease(leaseId: Hex): Promise<{ leaseId: Hex; txHash: Hex; snowtraceUrl: string; refundUsdc: number }> {
+    let txHash: Hex | undefined;
+    if (!this.simulationMode && this.walletClient && this.account) {
+      txHash = await this.walletClient.writeContract({
+        address: this.leaseManagerAddress,
+        abi: ComputeLeaseManagerAbi,
+        functionName: "terminateAndRefund",
+        args: [leaseId],
+        account: this.account,
+        chain: avalancheFuji
+      });
+      await this.publicClient.waitForTransactionReceipt({ hash: txHash });
+    }
+
+    const res = await fetch(`${this.baseUrl}/leases/${encodeURIComponent(leaseId)}/refund`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ txHash })
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `Failed to terminate lease (HTTP ${res.status})`);
+    }
+    return (await res.json()) as { leaseId: Hex; txHash: Hex; snowtraceUrl: string; refundUsdc: number };
+  }
+
+  /**
+   * Voluntarily stops an active GPU lease early without penalizing the host (`cancelEarly`).
+   */
+  async stopLeaseEarly(leaseId: Hex): Promise<{ leaseId: Hex; txHash: Hex; snowtraceUrl: string; refundUsdc: number }> {
+    let txHash: Hex | undefined;
+    if (!this.simulationMode && this.walletClient && this.account) {
+      txHash = await this.walletClient.writeContract({
+        address: this.leaseManagerAddress,
+        abi: ComputeLeaseManagerAbi,
+        functionName: "cancelEarly",
+        args: [leaseId],
+        account: this.account,
+        chain: avalancheFuji
+      });
+      await this.publicClient.waitForTransactionReceipt({ hash: txHash });
+    }
+
+    const res = await fetch(`${this.baseUrl}/leases/${encodeURIComponent(leaseId)}/stop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ txHash })
+    });
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `Failed to stop lease (HTTP ${res.status})`);
+    }
+    return (await res.json()) as { leaseId: Hex; txHash: Hex; snowtraceUrl: string; refundUsdc: number };
   }
 
   private async getChallenge(node: NodeEndpointConfig): Promise<X402Challenge | undefined> {

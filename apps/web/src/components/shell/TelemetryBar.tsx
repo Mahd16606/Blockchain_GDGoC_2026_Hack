@@ -64,7 +64,7 @@ export function TelemetryBar() {
                   )}
                   aria-hidden="true"
                 />
-                <span>Fuji Demo Scale · 8s TTL</span>
+                <span>Fuji Demo Scale · 10s/epoch · 8s x402 TTL</span>
                 <Info className="h-3 w-3 text-[#71717A]" aria-hidden="true" />
               </button>
             </TooltipTrigger>
@@ -72,35 +72,23 @@ export function TelemetryBar() {
               align="start"
               className="max-w-xs border-[#27272A] bg-[#111114] px-3 py-2 text-[11px] leading-relaxed text-[#D4D4D8]"
             >
-              Scaled for live Fuji testnet judging (
+              Fuji live demo compression:{" "}
               <span className="font-mono text-[#FAFAFA] tabular-nums">
-                0.2 AVAX
+                10s demo epoch = 15-min mainnet checkpoint
               </span>{" "}
-              min bond ·{" "}
-              <span className="font-mono text-[#FAFAFA] tabular-nums">
-                $0.10/share
-              </span>{" "}
-              ·{" "}
-              <span className="font-mono text-[#FAFAFA] tabular-nums">
-                8s
-              </span>{" "}
-              escrow TTL ·{" "}
-              <span className="font-mono text-[#FAFAFA] tabular-nums">
-                4 prompts = 100% vest
+              (4 epochs = 1 leased hour ·{" "}
+              <span className="font-mono text-[#10B981] tabular-nums">
+                +25% IPO vest/epoch
               </span>
-              ). Mainnet production uses{" "}
+              ),{" "}
               <span className="font-mono text-[#FAFAFA] tabular-nums">
-                1.0+ AVAX
-              </span>{" "}
-              bond,{" "}
-              <span className="font-mono text-[#FAFAFA] tabular-nums">
-                $5/share
+                6s grace
               </span>
-              , and{" "}
+              ,{" "}
               <span className="font-mono text-[#FAFAFA] tabular-nums">
-                30s
-              </span>{" "}
-              TTL.
+                8s x402 TTL
+              </span>
+              . Mainnet production uses 15m checkpoints, 1.0+ AVAX bond, and 30s x402 TTL.
             </TooltipContent>
           </Tooltip>
 

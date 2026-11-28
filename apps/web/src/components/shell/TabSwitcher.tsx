@@ -12,9 +12,10 @@ interface TabItem {
 }
 
 const TABS: TabItem[] = [
-  { id: "playground", label: "Chat", shortcut: "1" },
-  { id: "market", label: "GPU Market", shortcut: "2" },
-  { id: "host", label: "Host & SDK", shortcut: "3" },
+  { id: "lease", label: "GPU Lease", shortcut: "1" },
+  { id: "playground", label: "AI Chat (x402)", shortcut: "2" },
+  { id: "market", label: "GPU Market", shortcut: "3" },
+  { id: "host", label: "Host & SDK", shortcut: "4" },
 ];
 
 export function TabSwitcher({ className }: { className?: string }) {
@@ -36,10 +37,12 @@ export function TabSwitcher({ className }: { className?: string }) {
       }
 
       if (event.key === "1") {
-        setActiveTab("playground");
+        setActiveTab("lease");
       } else if (event.key === "2") {
-        setActiveTab("market");
+        setActiveTab("playground");
       } else if (event.key === "3") {
+        setActiveTab("market");
+      } else if (event.key === "4") {
         setActiveTab("host");
       }
     };
@@ -68,7 +71,7 @@ export function TabSwitcher({ className }: { className?: string }) {
             aria-selected={isActive}
             onClick={() => setActiveTab(tab.id)}
             className={cn(
-              "relative inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer select-none",
+              "relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer select-none",
               isActive
                 ? "text-[#FAFAFA]"
                 : "text-[#A1A1AA] hover:text-[#FAFAFA]"

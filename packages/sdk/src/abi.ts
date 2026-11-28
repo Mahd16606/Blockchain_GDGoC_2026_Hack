@@ -10,12 +10,17 @@ export const FUJI_DEPLOYMENTS = {
   snowtraceBaseUrl: "https://testnet.snowtrace.io",
   deployer: "0xBC86D78aD3c807cb9bfC1Ae6212164937c8FBa09" as Address,
   treasury: "0xBC86D78aD3c807cb9bfC1Ae6212164937c8FBa09" as Address,
-  router: "0xF5b978164b719d8CffDaEbE480359A08b3E0d83B" as Address,
-  registry: "0x56FE6B5f3646Dd3b6880291aD3F897d3Bc26cED9" as Address,
-  usdc: "0x0DC21BC674aF456411D98d01E79Ed98e7eaDFbe6" as Address,
-  nodeARevenueToken: "0x5B6C947cBd0196DFdc55FdC32e1DbED143d5F373" as Address,
-  nodeBRevenueToken: "0x8c8d54b14E1D454a2260DD68ce29230fDb948C33" as Address,
+  router: "0x405C796ba5755f6D05A886f37370e8c7F9caFf69" as Address,
+  leaseManager: "0x6B30Fa29D34E7BbD9cC2FbFFa96c2eC0a5bFF149" as Address,
+  registry: "0xB15D998e454dA5c67613a725D7cfEd0359d46F85" as Address,
+  usdc: "0x9e3BB256EC6Fb860C6c30CEE58c38f6850eE95Eb" as Address,
+  nodeARevenueToken: "0x9484361b25e1387fB35E2411D43Ea279c117dE99" as Address,
+  nodeBRevenueToken: "0x2f0c605F528Cd60624F83Ab2F3750C13D637ab2e" as Address,
   escrowTTLSeconds: 8,
+  epochDurationSeconds: 10,
+  heartbeatGraceSeconds: 6,
+  nodeAHourlyRateUsdc: 250_000,
+  nodeBHourlyRateUsdc: 400_000,
 } as const;
 
 /**
@@ -51,15 +56,41 @@ export const Compute402RouterAbi = parseAbi([
 export const compute402RouterAbi = Compute402RouterAbi;
 
 /**
+ * Exact `ComputeLeaseManager` ABI synced with `@compute402/web3/abis`.
+ */
+export const ComputeLeaseManagerAbi = parseAbi([
+  "struct Lease { bytes32 leaseId; uint256 nodeId; address renter; uint256 totalEpochs; uint256 settledEpochs; uint256 pricePerEpoch; uint256 totalLockedUsdc; uint256 startedAt; uint256 lastEpochSettledAt; string workloadType; uint8 status; }",
+  "function createLease(bytes32 leaseId, uint256 nodeId, uint256 hoursCount, string workloadType)",
+  "function createLeaseWithAuthorization(bytes32 leaseId, uint256 nodeId, uint256 hoursCount, string workloadType, address renter, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)",
+  "function settleEpoch(bytes32 leaseId, bytes32 telemetryHash)",
+  "function terminateAndRefund(bytes32 leaseId)",
+  "function cancelEarly(bytes32 leaseId)",
+  "function getLease(bytes32 leaseId) view returns (Lease)",
+  "function epochDuration() view returns (uint256)",
+  "function heartbeatGrace() view returns (uint256)",
+  "function treasury() view returns (address)",
+  "event LeaseCreated(bytes32 indexed leaseId, uint256 indexed nodeId, address indexed renter, uint256 totalEpochs, uint256 totalLockedUsdc, string workloadType)",
+  "event EpochSettled(bytes32 indexed leaseId, uint256 indexed nodeId, uint256 epochIndex, uint256 amountUsdc, bytes32 telemetryHash)",
+  "event LeaseCompleted(bytes32 indexed leaseId, uint256 indexed nodeId, address indexed renter, uint256 totalEpochs, uint256 totalSettledUsdc)",
+  "event LeaseTerminatedAndRefunded(bytes32 indexed leaseId, uint256 indexed nodeId, address indexed renter, uint256 unspentEpochs, uint256 refundUsdc)",
+  "event LeaseCancelledEarly(bytes32 indexed leaseId, uint256 indexed nodeId, address indexed renter, uint256 unspentEpochs, uint256 refundUsdc)"
+]);
+
+export const computeLeaseManagerAbi = ComputeLeaseManagerAbi;
+
+/**
  * Exact `NodeRegistryAndVault` subset ABI synced with `@compute402/web3/abis`.
  */
 export const NodeRegistryAndVaultAbi = parseAbi([
   "function slashNode(uint256 nodeId)",
   "function getNodeExecutionInfo(uint256 nodeId) view returns (address host, address revenueToken, bool isActive)",
+  "function getHourlyRate(uint256 nodeId) view returns (uint256)",
+  "function setHourlyRate(uint256 nodeId, uint256 rateUsdc)",
   "function minBond() view returns (uint256)",
   "function treasury() view returns (address)",
   "function vestedAmount(uint256 nodeId) view returns (uint256)",
-  "event NodeSlashed(uint256 indexed nodeId, address indexed caller, uint256 slashedAvax, uint256 shareholderPoolAvax, uint256 treasuryAvax)"
+  "event NodeSlashed(uint256 indexed nodeId, address indexed caller, uint256 slashedAvax, uint256 shareholderPoolAvax, uint256 treasuryAvax)",
+  "event HourlyRateUpdated(uint256 indexed nodeId, uint256 oldRateUsdc, uint256 newRateUsdc)"
 ]);
 
 export const nodeRegistryAndVaultAbi = NodeRegistryAndVaultAbi;
@@ -77,4 +108,3 @@ export const FujiUsdcAbi = parseAbi([
 ]);
 
 export const usdcAbi = FujiUsdcAbi;
-

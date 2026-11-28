@@ -1,25 +1,31 @@
 import { generateMockTxHash } from "@/lib/format";
 import type {
+  ActiveGpuLease,
   Compute402Snapshot,
   ExecutePromptCallbacks,
   ExecutePromptResult,
   GpuNode,
   ICompute402Adapter,
+  LeaseCallbacks,
+  LeaseEpochCheckpoint,
   PromptMessage,
   ProtocolStats,
   RegisterNodeInput,
+  StartLeaseInput,
   TxActionResult,
   UserWalletState,
 } from "@/lib/types";
 
 const ESCROW_TTL_SECONDS = 8;
+const EPOCH_DURATION_SECONDS = 10;
+const HEARTBEAT_GRACE_SECONDS = 6;
 const PRIMARY_NODE_ID = "node-giki-a";
 const BACKUP_NODE_ID = "node-isb-b";
 const DEMO_DIVIDEND_VISIBLE_TICK = 0.0025; // Amplified from $0.0005 base pool for clear live stage visibility
 const OPERATOR_SHARE_RATIO = 0.7;
 const SHAREHOLDER_SHARE_RATIO = 0.25;
 const TREASURY_SHARE_RATIO = 0.05;
-const NODE_BOND_AVAX = 1.0;
+const NODE_BOND_AVAX = 0.2;
 
 function round(value: number, precision = 6): number {
   const factor = 10 ** precision;
@@ -37,13 +43,15 @@ export function createInitialMockSnapshot(): Compute402Snapshot {
       name: "GIKI-RTX4060-Hostel11",
       location: "Topi, PK",
       gpuModel: "RTX 4060",
+      vramGb: 8,
+      hourlyRateUsdc: 0.25,
       pricePerPromptUsdc: 0.002,
       uptimePct: 99.4,
-      lockedBondAvax: 1.0,
-      apyPct: 24.8,
+      lockedBondAvax: 0.2,
+      apyPct: 28.4,
       consecutiveFailures: 0,
       maxFailures: 3,
-      milestoneCompleted: 68,
+      milestoneCompleted: 25,
       milestoneTarget: 100,
       earnedUsdc: 184.6,
       unvestedUsdc: 420,
@@ -55,13 +63,15 @@ export function createInitialMockSnapshot(): Compute402Snapshot {
       name: "Islamabad-RTX4090-Backup",
       location: "Islamabad, PK",
       gpuModel: "RTX 4090",
+      vramGb: 24,
+      hourlyRateUsdc: 0.4,
       pricePerPromptUsdc: 0.002,
       uptimePct: 99.9,
-      lockedBondAvax: 2.0,
-      apyPct: 19.2,
+      lockedBondAvax: 0.2,
+      apyPct: 34.2,
       consecutiveFailures: 0,
       maxFailures: 3,
-      milestoneCompleted: 84,
+      milestoneCompleted: 50,
       milestoneTarget: 100,
       earnedUsdc: 312.4,
       unvestedUsdc: 610,
@@ -73,13 +83,15 @@ export function createInitialMockSnapshot(): Compute402Snapshot {
       name: "LUMS-A100-Lab",
       location: "Lahore, PK",
       gpuModel: "NVIDIA A100",
+      vramGb: 80,
+      hourlyRateUsdc: 1.2,
       pricePerPromptUsdc: 0.002,
       uptimePct: 99.8,
-      lockedBondAvax: 5.0,
-      apyPct: 16.5,
+      lockedBondAvax: 1.0,
+      apyPct: 22.5,
       consecutiveFailures: 0,
       maxFailures: 3,
-      milestoneCompleted: 91,
+      milestoneCompleted: 75,
       milestoneTarget: 100,
       earnedUsdc: 540.2,
       unvestedUsdc: 950,
@@ -155,6 +167,25 @@ class MockCompute402Adapter implements ICompute402Adapter {
   private state: Compute402Snapshot = createInitialMockSnapshot();
   private generation = 0;
   private activeIntervals = new Set<ReturnType<typeof setInterval>>();
+  private activeLease: ActiveGpuLease | null = null;
+  private activeLeaseCallbacks: LeaseCallbacks | null = null;
+  private leaseInterval: ReturnType<typeof setInterval> | null = null;
+
+  private cloneLease(lease: ActiveGpuLease): ActiveGpuLease {
+    return {
+      ...lease,
+      epochs: lease.epochs.map((e) => ({ ...e })),
+      logs: lease.logs.map((l) => ({ ...l })),
+    };
+  }
+
+  private stopLeaseTimer(): void {
+    if (this.leaseInterval) {
+      clearInterval(this.leaseInterval);
+      this.activeIntervals.delete(this.leaseInterval);
+      this.leaseInterval = null;
+    }
+  }
 
   private getSnapshot(): Compute402Snapshot {
     return cloneSnapshot(this.state);
@@ -201,6 +232,354 @@ class MockCompute402Adapter implements ICompute402Adapter {
 
   async getInitialSnapshot(): Promise<Compute402Snapshot> {
     return this.getSnapshot();
+  }
+
+  async createLease(
+    input: StartLeaseInput,
+    callbacks: LeaseCallbacks
+  ): Promise<{ lease: ActiveGpuLease; txHash: string; snapshot: Compute402Snapshot }> {
+    const runGen = this.generation;
+    const node =
+      this.state.nodes.find((n) => n.id === input.nodeId) ?? this.state.nodes[0];
+    if (!node) throw new Error("Selected GPU node not found.");
+    if (node.isKilled || node.status === "offline" || node.status === "slashed") {
+      throw new Error(`${node.name} is offline or slashed — choose a healthy GPU.`);
+    }
+
+    const hours = Math.max(1, Math.min(4, Math.round(input.hours)));
+    const totalEpochs = hours * 4;
+    const pricePerEpochUsdc = round(node.hourlyRateUsdc / 4, 6);
+    const totalLockedUsdc = round(pricePerEpochUsdc * totalEpochs, 6);
+
+    if (this.state.wallet.usdcBalance < totalLockedUsdc) {
+      throw new Error("Insufficient USDC balance to escrow GPU lease.");
+    }
+
+    await sleep(320);
+    if (runGen !== this.generation) throw new Error("Demo session was reset.");
+
+    this.stopLeaseTimer();
+    this.state.wallet.usdcBalance = round(
+      this.state.wallet.usdcBalance - totalLockedUsdc,
+      4
+    );
+    this.state.stats.totalFujiTxs += 1;
+
+    const leaseId = generateMockTxHash();
+    const createTxHash = generateMockTxHash();
+    const gpuTag = node.gpuModel.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const containerId = `c402-${gpuTag}-${leaseId.slice(2, 6)}`;
+    const jupyterToken = leaseId.slice(2, 22);
+    const now = Date.now();
+
+    const epochs: LeaseEpochCheckpoint[] = Array.from({ length: totalEpochs }, (_, idx) => ({
+      epochIndex: idx + 1,
+      status: idx === 0 ? "active" : "escrowed",
+      amountUsdc: pricePerEpochUsdc,
+      hostUsdc: round(pricePerEpochUsdc * OPERATOR_SHARE_RATIO, 6),
+      shareholderUsdc: round(pricePerEpochUsdc * SHAREHOLDER_SHARE_RATIO, 6),
+      treasuryUsdc: round(pricePerEpochUsdc * TREASURY_SHARE_RATIO, 6),
+    }));
+
+    const lease: ActiveGpuLease = {
+      leaseId,
+      nodeId: node.id,
+      nodeName: node.name,
+      gpuModel: node.gpuModel,
+      vramTotalGb: node.vramGb,
+      workloadType: input.workloadType,
+      hours,
+      totalEpochs,
+      settledEpochs: 0,
+      pricePerEpochUsdc,
+      totalLockedUsdc,
+      containerId,
+      jupyterUrl: `https://sandbox.compute402.dev/${containerId}/lab?token=${jupyterToken}`,
+      jupyterToken,
+      sshCommand: `ssh -p 22041 root@sandbox.compute402.dev # ${containerId}`,
+      createTxHash,
+      status: "active",
+      startedAt: now,
+      lastEpochSettledAt: now,
+      epochDurationSec: EPOCH_DURATION_SECONDS,
+      heartbeatGraceSec: HEARTBEAT_GRACE_SECONDS,
+      nextEpochSecondsLeft: EPOCH_DURATION_SECONDS,
+      refundSecondsLeft: EPOCH_DURATION_SECONDS + HEARTBEAT_GRACE_SECONDS,
+      gpuUtilPct: 94,
+      vramUsedGb: round(node.vramGb * 0.86, 1),
+      tempC: 67,
+      currentStep: 0,
+      currentLoss: 0.624,
+      epochs,
+      logs: [
+        {
+          id: `log-${now}`,
+          timestamp: now,
+          level: "info",
+          message: `Escrowed $${totalLockedUsdc.toFixed(2)} USDC on ComputeLeaseManager · Provisioned sandboxed container ${containerId} (${node.gpuModel})`,
+          txHash: createTxHash,
+        },
+      ],
+    };
+
+    this.activeLease = lease;
+    this.activeLeaseCallbacks = callbacks;
+
+    let tickCount = 0;
+    const timer = setInterval(() => {
+      if (runGen !== this.generation || !this.activeLease || this.activeLease.leaseId !== leaseId) {
+        this.stopLeaseTimer();
+        return;
+      }
+
+      tickCount += 1;
+      const targetNode = this.state.nodes.find((n) => n.id === lease.nodeId);
+      const isKilled = Boolean(targetNode?.isKilled || targetNode?.status === "slashed");
+
+      if (isKilled && lease.status === "active") {
+        lease.status = "power_loss";
+        lease.gpuUtilPct = 0;
+        lease.tempC = 31;
+        lease.logs.push({
+          id: `log-pl-${Date.now()}`,
+          timestamp: Date.now(),
+          level: "error",
+          message: `POWER_LOSS_DETECTED on ${lease.nodeName} (${lease.containerId}) — heartbeat dropped! Grace countdown active for 100% unspent refund.`,
+        });
+        callbacks.onPowerLoss?.(this.cloneLease(lease));
+      }
+
+      const elapsedSinceLast = Math.floor((Date.now() - lease.lastEpochSettledAt) / 1000);
+
+      if (lease.status === "power_loss") {
+        lease.refundSecondsLeft = Math.max(
+          0,
+          EPOCH_DURATION_SECONDS + HEARTBEAT_GRACE_SECONDS - elapsedSinceLast
+        );
+        callbacks.onLeaseUpdate(this.cloneLease(lease));
+        return;
+      }
+
+      if (lease.status !== "active") {
+        this.stopLeaseTimer();
+        return;
+      }
+
+      lease.nextEpochSecondsLeft = Math.max(0, EPOCH_DURATION_SECONDS - elapsedSinceLast);
+      lease.refundSecondsLeft = Math.max(
+        0,
+        EPOCH_DURATION_SECONDS + HEARTBEAT_GRACE_SECONDS - elapsedSinceLast
+      );
+
+      // Emit CUDA training logs every 2 seconds
+      if (tickCount % 2 === 0) {
+        lease.currentStep += 16;
+        lease.currentLoss = Math.max(0.088, round(lease.currentLoss * 0.955, 3));
+        lease.gpuUtilPct = 94 + (lease.currentStep % 5);
+        lease.vramUsedGb = round(
+          Math.min(lease.vramTotalGb - 0.5, lease.vramTotalGb * (0.86 + (lease.currentStep % 4) * 0.015)),
+          1
+        );
+        lease.tempC = 66 + (lease.currentStep % 5);
+        lease.logs.push({
+          id: `log-m-${Date.now()}-${tickCount}`,
+          timestamp: Date.now(),
+          level: "metric",
+          message: `[${lease.containerId}] epoch ${lease.settledEpochs + 1}/${lease.totalEpochs} · step ${lease.currentStep} · loss ${lease.currentLoss.toFixed(3)} · GPU ${lease.gpuUtilPct}% · VRAM ${lease.vramUsedGb}/${lease.vramTotalGb} GB · ${lease.tempC}°C`,
+        });
+        if (lease.logs.length > 40) lease.logs.shift();
+      }
+
+      // Settle epoch every 10 seconds
+      if (elapsedSinceLast >= EPOCH_DURATION_SECONDS && lease.settledEpochs < lease.totalEpochs) {
+        const idx = lease.settledEpochs;
+        const cp = lease.epochs[idx];
+        const settleHash = generateMockTxHash();
+        const telemetryHash = generateMockTxHash();
+
+        cp.status = "settled";
+        cp.txHash = settleHash;
+        cp.telemetryHash = telemetryHash;
+        cp.settledAt = Date.now();
+
+        lease.settledEpochs += 1;
+        lease.lastEpochSettledAt = Date.now();
+        lease.nextEpochSecondsLeft =
+          lease.settledEpochs < lease.totalEpochs ? EPOCH_DURATION_SECONDS : 0;
+
+        if (lease.settledEpochs < lease.totalEpochs) {
+          lease.epochs[lease.settledEpochs].status = "active";
+        }
+
+        // Apply 70/25/5 economics & +25% vesting milestone jump
+        if (targetNode) {
+          targetNode.earnedUsdc = round(targetNode.earnedUsdc + cp.hostUsdc, 4);
+          targetNode.milestoneCompleted = Math.min(
+            targetNode.milestoneTarget,
+            targetNode.milestoneCompleted + 25
+          );
+          targetNode.consecutiveFailures = 0;
+        }
+        this.state.stats.totalFujiTxs += 1;
+        this.state.stats.protocolTreasuryUsdc = round(
+          this.state.stats.protocolTreasuryUsdc + cp.treasuryUsdc,
+          6
+        );
+        this.state.stats.protocolRevenueUsdc = this.state.stats.protocolTreasuryUsdc;
+
+        const dividendTickUsdc = this.bumpUserDividends(lease.nodeId, cp.shareholderUsdc);
+
+        lease.logs.push({
+          id: `log-s-${Date.now()}-${idx}`,
+          timestamp: Date.now(),
+          level: "settlement",
+          message: `Epoch ${cp.epochIndex}/${lease.totalEpochs} settled on Fuji · 70% Host ($${cp.hostUsdc.toFixed(4)}) / 25% Shareholders ($${cp.shareholderUsdc.toFixed(4)}) / 5% Treasury ($${cp.treasuryUsdc.toFixed(4)}) · +25% IPO Vesting unlocked`,
+          txHash: settleHash,
+        });
+
+        const updatedSnap = this.getSnapshot();
+        callbacks.onSnapshot(updatedSnap);
+        callbacks.onEpochSettled?.({
+          lease: this.cloneLease(lease),
+          epoch: { ...cp },
+          dividendTickUsdc,
+        });
+
+        if (lease.settledEpochs >= lease.totalEpochs) {
+          lease.status = "completed";
+          this.stopLeaseTimer();
+          lease.logs.push({
+            id: `log-c-${Date.now()}`,
+            timestamp: Date.now(),
+            level: "settlement",
+            message: `Lease completed (${lease.totalEpochs}/${lease.totalEpochs} epochs). Container archived cleanly.`,
+            txHash: settleHash,
+          });
+          callbacks.onCompleted?.(this.cloneLease(lease));
+        }
+      }
+
+      callbacks.onLeaseUpdate(this.cloneLease(lease));
+    }, 1000);
+
+    this.leaseInterval = timer;
+    this.activeIntervals.add(timer);
+
+    const snapshot = this.getSnapshot();
+    callbacks.onSnapshot(snapshot);
+    callbacks.onLeaseUpdate(this.cloneLease(lease));
+
+    return { lease: this.cloneLease(lease), txHash: createTxHash, snapshot };
+  }
+
+  async terminateAndRefundLease(
+    leaseId: string
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }> {
+    if (!this.activeLease || this.activeLease.leaseId !== leaseId) {
+      throw new Error("Active GPU lease not found.");
+    }
+    const lease = this.activeLease;
+    if (lease.status !== "power_loss" && lease.status !== "active") {
+      throw new Error("Lease already finalized.");
+    }
+    if (lease.refundSecondsLeft > 0) {
+      throw new Error(`Wait ${lease.refundSecondsLeft}s for heartbeat grace window.`);
+    }
+
+    await sleep(320);
+    this.stopLeaseTimer();
+
+    const unspentEpochs = lease.totalEpochs - lease.settledEpochs;
+    const refundedUsdc = round(unspentEpochs * lease.pricePerEpochUsdc, 4);
+    const txHash = generateMockTxHash();
+
+    for (let i = lease.settledEpochs; i < lease.totalEpochs; i += 1) {
+      lease.epochs[i].status = "refunded";
+    }
+    lease.status = "terminated_refunded";
+    lease.refundTxHash = txHash;
+    lease.refundedUsdc = refundedUsdc;
+    lease.logs.push({
+      id: `log-rf-${Date.now()}`,
+      timestamp: Date.now(),
+      level: "settlement",
+      message: `terminateAndRefund() confirmed · $${refundedUsdc.toFixed(4)} USDC (${unspentEpochs} unused epochs) returned 100% + failure strike recorded`,
+      txHash,
+    });
+
+    this.state.wallet.usdcBalance = round(this.state.wallet.usdcBalance + refundedUsdc, 4);
+    this.state.stats.totalFujiTxs += 1;
+
+    const targetNode = this.state.nodes.find((n) => n.id === lease.nodeId);
+    if (targetNode && targetNode.status !== "slashed") {
+      targetNode.consecutiveFailures = Math.min(
+        targetNode.maxFailures,
+        targetNode.consecutiveFailures + 1
+      );
+      targetNode.status = targetNode.isKilled ? "offline" : "degraded";
+    }
+
+    const snapshot = this.getSnapshot();
+    const cloned = this.cloneLease(lease);
+    this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+    this.activeLeaseCallbacks?.onSnapshot(snapshot);
+
+    return {
+      txHash,
+      lease: cloned,
+      refundedUsdc,
+      summary: `Refunded $${refundedUsdc.toFixed(4)} USDC (${unspentEpochs} epochs) + strike recorded`,
+      snapshot,
+    };
+  }
+
+  async cancelLeaseEarly(
+    leaseId: string
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }> {
+    if (!this.activeLease || this.activeLease.leaseId !== leaseId) {
+      throw new Error("Active GPU lease not found.");
+    }
+    const lease = this.activeLease;
+    if (lease.status !== "active" && lease.status !== "power_loss") {
+      throw new Error("Lease already finalized.");
+    }
+
+    await sleep(280);
+    this.stopLeaseTimer();
+
+    const unspentEpochs = lease.totalEpochs - lease.settledEpochs;
+    const refundedUsdc = round(unspentEpochs * lease.pricePerEpochUsdc, 4);
+    const txHash = generateMockTxHash();
+
+    for (let i = lease.settledEpochs; i < lease.totalEpochs; i += 1) {
+      lease.epochs[i].status = "refunded";
+    }
+    lease.status = "cancelled_early";
+    lease.refundTxHash = txHash;
+    lease.refundedUsdc = refundedUsdc;
+    lease.logs.push({
+      id: `log-ce-${Date.now()}`,
+      timestamp: Date.now(),
+      level: "info",
+      message: `cancelEarly() confirmed · Reclaimed $${refundedUsdc.toFixed(4)} USDC (${unspentEpochs} unused epochs) with zero host penalty.`,
+      txHash,
+    });
+
+    this.state.wallet.usdcBalance = round(this.state.wallet.usdcBalance + refundedUsdc, 4);
+    this.state.stats.totalFujiTxs += 1;
+
+    const snapshot = this.getSnapshot();
+    const cloned = this.cloneLease(lease);
+    this.activeLeaseCallbacks?.onLeaseUpdate(cloned);
+    this.activeLeaseCallbacks?.onSnapshot(snapshot);
+
+    return {
+      txHash,
+      lease: cloned,
+      refundedUsdc,
+      summary: `Stopped early · reclaimed $${refundedUsdc.toFixed(4)} USDC (no host penalty)`,
+      snapshot,
+    };
   }
 
   async executePrompt(
@@ -903,10 +1282,12 @@ class MockCompute402Adapter implements ICompute402Adapter {
       name: input.name.trim(),
       location: input.location.trim(),
       gpuModel: input.gpuModel.trim(),
+      vramGb: input.gpuModel.includes("4090") ? 24 : input.gpuModel.includes("A100") ? 80 : 12,
+      hourlyRateUsdc: input.hourlyRateUsdc || 0.35,
       pricePerPromptUsdc: input.pricePerPromptUsdc || 0.002,
       uptimePct: 100.0,
       lockedBondAvax: NODE_BOND_AVAX,
-      apyPct: 21.5,
+      apyPct: 26.5,
       consecutiveFailures: 0,
       maxFailures: 3,
       milestoneCompleted: 0,
@@ -925,13 +1306,16 @@ class MockCompute402Adapter implements ICompute402Adapter {
     return {
       txHash,
       node: { ...newNode },
-      summary: `Registered ${newNode.name} with 1.0 AVAX bond`,
+      summary: `Registered ${newNode.name} ($${newNode.hourlyRateUsdc.toFixed(2)}/hr · ${NODE_BOND_AVAX.toFixed(1)} AVAX bond)`,
       snapshot: this.getSnapshot(),
     };
   }
 
   async resetDemo(): Promise<Compute402Snapshot> {
     this.generation += 1;
+    this.stopLeaseTimer();
+    this.activeLease = null;
+    this.activeLeaseCallbacks = null;
     this.clearAllTimers();
     this.state = createInitialMockSnapshot();
     return this.getSnapshot();

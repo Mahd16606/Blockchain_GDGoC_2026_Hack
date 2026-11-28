@@ -4,26 +4,36 @@ import * as React from "react";
 import { Check, CheckCircle2, Copy, ShieldCheck, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 const INSTALL_CMD = "npm i @compute402/sdk";
 
-const SDK_SNIPPET = `import { Compute402 } from "@compute402/sdk";
+const LEASE_SNIPPET = `import { Compute402Client } from "@compute402/sdk";
 
-const ai = new Compute402({ network: "avalanche-fuji", ttl: 8 });
-const res = await ai.prompt("Explain x402 escrow", { autoFailover: true });
-console.log(res.output, res.snowtraceTx);`;
+const gpu = new Compute402Client({ privateKey: process.env.AGENT_KEY });
+const lease = await gpu.startGpuLease({
+  nodeId: 2, hours: 1, workloadType: "PyTorch LoRA Fine-Tune"
+});
+console.log(lease.jupyterUrl, lease.snowtraceUrl);`;
+
+const X402_SNIPPET = `import { createCompute402Middleware } from "@compute402/sdk";
+
+app.post("/infer", createCompute402Middleware({
+  nodeId: 1, amountUsdc: "2000", escrowTtlSeconds: 8
+}), inferenceHandler);`;
 
 export function SdkQuickstart() {
+  const [tab, setTab] = React.useState<"lease" | "x402">("lease");
   const [copiedInstall, setCopiedInstall] = React.useState(false);
   const [copiedCode, setCopiedCode] = React.useState(false);
+
+  const activeSnippet = tab === "lease" ? LEASE_SNIPPET : X402_SNIPPET;
 
   const handleCopyInstall = async () => {
     try {
       await navigator.clipboard.writeText(INSTALL_CMD);
       setCopiedInstall(true);
-      toast.success("Install command copied", {
-        description: INSTALL_CMD,
-      });
+      toast.success("Install command copied", { description: INSTALL_CMD });
       setTimeout(() => setCopiedInstall(false), 2000);
     } catch {
       toast.info("Install command", { description: INSTALL_CMD });
@@ -32,32 +42,29 @@ export function SdkQuickstart() {
 
   const handleCopyCode = async () => {
     try {
-      await navigator.clipboard.writeText(SDK_SNIPPET);
+      await navigator.clipboard.writeText(activeSnippet);
       setCopiedCode(true);
       toast.success("SDK snippet copied", {
-        description: "Ready to paste into agent.ts",
+        description: tab === "lease" ? "Ready for lease.ts" : "Ready for server.ts",
       });
       setTimeout(() => setCopiedCode(false), 2000);
     } catch {
-      toast.info("Copy failed", {
-        description: "Select and copy the snippet manually.",
-      });
+      toast.info("Copy manually");
     }
   };
 
   return (
     <section className="flex flex-col justify-between gap-5 rounded-2xl border border-[#27272A] bg-[#111114] p-5 sm:p-6">
       <div className="space-y-4">
-        {/* Header */}
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-mono text-sm font-semibold text-[#FAFAFA]">
               @compute402/sdk
             </h2>
-            <Badge variant="brand">Track 02 • Open Source</Badge>
+            <Badge variant="brand">Dual-Yield SDK</Badge>
           </div>
           <p className="text-xs text-[#A1A1AA]">
-            4 lines for trustless inference
+            Hourly sandboxed GPU leasing + HTTP 402 Express middleware
           </p>
         </div>
 
@@ -81,16 +88,39 @@ export function SdkQuickstart() {
           </button>
         </div>
 
-        {/* 4-Line Syntax-Highlighted Code Block */}
+        {/* Snippet Switcher */}
         <div className="overflow-hidden rounded-xl border border-[#27272A] bg-[#09090B]">
-          <div className="flex items-center justify-between border-b border-[#27272A]/80 px-3.5 py-2">
-            <span className="font-mono text-[11px] text-[#A1A1AA]">
-              agent.ts
-            </span>
+          <div className="flex items-center justify-between border-b border-[#27272A]/80 px-3 py-2">
+            <div className="inline-flex items-center gap-1 rounded-lg bg-[#111114] p-0.5">
+              <button
+                type="button"
+                onClick={() => setTab("lease")}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition-colors cursor-pointer",
+                  tab === "lease"
+                    ? "bg-[#18181B] text-[#FAFAFA]"
+                    : "text-[#71717A] hover:text-[#FAFAFA]"
+                )}
+              >
+                Hourly Lease
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("x402")}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-mono text-[11px] font-medium transition-colors cursor-pointer",
+                  tab === "x402"
+                    ? "bg-[#18181B] text-[#FAFAFA]"
+                    : "text-[#71717A] hover:text-[#FAFAFA]"
+                )}
+              >
+                x402 Middleware
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => void handleCopyCode()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#111114] px-2.5 py-1 text-[11px] font-medium text-[#A1A1AA] transition-all hover:border-[#3F3F46] hover:text-[#FAFAFA] active:scale-[0.98] cursor-pointer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[#27272A] bg-[#111114] px-2.5 py-1 text-[11px] font-medium text-[#A1A1AA] transition-all hover:border-[#3F3F46] hover:text-[#FAFAFA] cursor-pointer"
             >
               {copiedCode ? (
                 <>
@@ -106,81 +136,24 @@ export function SdkQuickstart() {
             </button>
           </div>
 
-          <pre className="overflow-x-auto p-4 font-mono text-[13px] leading-relaxed text-[#E4E4E7]">
-            <code>
-              <div>
-                <span className="text-[#F43F5E]">import</span>{" "}
-                <span className="text-[#71717A]">{"{"}</span>{" "}
-                <span className="text-[#FAFAFA]">Compute402</span>{" "}
-                <span className="text-[#71717A]">{"}"}</span>{" "}
-                <span className="text-[#F43F5E]">from</span>{" "}
-                <span className="text-[#10B981]">&quot;@compute402/sdk&quot;</span>
-                <span className="text-[#71717A]">;</span>
-              </div>
-              <div className="h-3" aria-hidden="true" />
-              <div>
-                <span className="text-[#F43F5E]">const</span>{" "}
-                <span className="text-[#FAFAFA]">ai</span>{" "}
-                <span className="text-[#71717A]">=</span>{" "}
-                <span className="text-[#F43F5E]">new</span>{" "}
-                <span className="text-[#F59E0B]">Compute402</span>
-                <span className="text-[#71717A]">({"{"}</span>{" "}
-                <span className="text-[#A1A1AA]">network:</span>{" "}
-                <span className="text-[#10B981]">&quot;avalanche-fuji&quot;</span>
-                <span className="text-[#71717A]">,</span>{" "}
-                <span className="text-[#A1A1AA]">ttl:</span>{" "}
-                <span className="text-[#F59E0B]">8</span>{" "}
-                <span className="text-[#71717A]">{"});"}</span>
-              </div>
-              <div>
-                <span className="text-[#F43F5E]">const</span>{" "}
-                <span className="text-[#FAFAFA]">res</span>{" "}
-                <span className="text-[#71717A]">=</span>{" "}
-                <span className="text-[#F43F5E]">await</span>{" "}
-                <span className="text-[#FAFAFA]">ai</span>
-                <span className="text-[#71717A]">.</span>
-                <span className="text-[#F59E0B]">prompt</span>
-                <span className="text-[#71717A]">(</span>
-                <span className="text-[#10B981]">
-                  &quot;Explain x402 escrow&quot;
-                </span>
-                <span className="text-[#71717A]">, {"{"}</span>{" "}
-                <span className="text-[#A1A1AA]">autoFailover:</span>{" "}
-                <span className="text-[#F59E0B]">true</span>{" "}
-                <span className="text-[#71717A]">{"});"}</span>
-              </div>
-              <div>
-                <span className="text-[#A1A1AA]">console</span>
-                <span className="text-[#71717A]">.</span>
-                <span className="text-[#F59E0B]">log</span>
-                <span className="text-[#71717A]">(</span>
-                <span className="text-[#FAFAFA]">res</span>
-                <span className="text-[#71717A]">.</span>
-                <span className="text-[#A1A1AA]">output</span>
-                <span className="text-[#71717A]">,</span>{" "}
-                <span className="text-[#FAFAFA]">res</span>
-                <span className="text-[#71717A]">.</span>
-                <span className="text-[#A1A1AA]">snowtraceTx</span>
-                <span className="text-[#71717A]">);</span>
-              </div>
-            </code>
+          <pre className="overflow-x-auto p-4 font-mono text-[12px] leading-relaxed text-[#E4E4E7]">
+            <code>{activeSnippet}</code>
           </pre>
         </div>
       </div>
 
-      {/* 3 Scannable Auto-Handling Guarantees */}
       <ul className="space-y-2.5 border-t border-[#27272A]/80 pt-4 text-xs text-[#A1A1AA]">
         <li className="flex items-center gap-2.5">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-[#10B981]" />
-          <span>Auto-pays HTTP 402 quotes</span>
+          <span>Escrows hourly GPU leases with 15m/10s checkpoint settlement</span>
         </li>
         <li className="flex items-center gap-2.5">
           <Zap className="h-4 w-4 shrink-0 text-[#F59E0B]" />
-          <span>Fails over 502/504 in &lt;2s</span>
+          <span>Auto-refunds 100% of unspent epochs on load-shedding drops</span>
         </li>
         <li className="flex items-center gap-2.5">
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
-          <span>Auto-refunds expired 8s escrows</span>
+          <span>Drop-in x402 middleware fills idle GPU gaps with $0.002 prompts</span>
         </li>
       </ul>
     </section>

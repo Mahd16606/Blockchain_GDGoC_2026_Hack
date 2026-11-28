@@ -5,6 +5,8 @@ export interface GpuNode {
   name: string;
   location: string;
   gpuModel: string;
+  vramGb: number;
+  hourlyRateUsdc: number;
   pricePerPromptUsdc: number;
   uptimePct: number;
   lockedBondAvax: number;
@@ -19,6 +21,92 @@ export interface GpuNode {
   isKilled: boolean;
   clawedBack?: boolean;
   slashedBondAvax?: number;
+}
+
+export type LeaseWorkloadPreset =
+  | "PyTorch LoRA Fine-Tune"
+  | "JupyterLab CUDA"
+  | "Whisper Batch"
+  | "Custom Docker";
+
+export type LeaseLifecycleStatus =
+  | "active"
+  | "power_loss"
+  | "completed"
+  | "terminated_refunded"
+  | "cancelled_early";
+
+export interface LeaseEpochCheckpoint {
+  epochIndex: number;
+  status: "escrowed" | "active" | "settled" | "refunded";
+  amountUsdc: number;
+  hostUsdc: number;
+  shareholderUsdc: number;
+  treasuryUsdc: number;
+  telemetryHash?: string;
+  txHash?: string;
+  settledAt?: number;
+}
+
+export interface LeaseLogEntry {
+  id: string;
+  timestamp: number;
+  level: "info" | "metric" | "settlement" | "error";
+  message: string;
+  txHash?: string;
+}
+
+export interface ActiveGpuLease {
+  leaseId: string;
+  nodeId: string;
+  nodeName: string;
+  gpuModel: string;
+  vramTotalGb: number;
+  workloadType: LeaseWorkloadPreset;
+  hours: number;
+  totalEpochs: number;
+  settledEpochs: number;
+  pricePerEpochUsdc: number;
+  totalLockedUsdc: number;
+  containerId: string;
+  jupyterUrl: string;
+  jupyterToken: string;
+  sshCommand: string;
+  createTxHash: string;
+  refundTxHash?: string;
+  refundedUsdc?: number;
+  status: LeaseLifecycleStatus;
+  startedAt: number;
+  lastEpochSettledAt: number;
+  epochDurationSec: number;
+  heartbeatGraceSec: number;
+  nextEpochSecondsLeft: number;
+  refundSecondsLeft: number;
+  gpuUtilPct: number;
+  vramUsedGb: number;
+  tempC: number;
+  currentStep: number;
+  currentLoss: number;
+  epochs: LeaseEpochCheckpoint[];
+  logs: LeaseLogEntry[];
+}
+
+export interface StartLeaseInput {
+  nodeId: string;
+  hours: number;
+  workloadType: LeaseWorkloadPreset;
+}
+
+export interface LeaseCallbacks {
+  onLeaseUpdate: (lease: ActiveGpuLease) => void;
+  onSnapshot: (snapshot: Compute402Snapshot) => void;
+  onEpochSettled?: (info: {
+    lease: ActiveGpuLease;
+    epoch: LeaseEpochCheckpoint;
+    dividendTickUsdc: number;
+  }) => void;
+  onPowerLoss?: (lease: ActiveGpuLease) => void;
+  onCompleted?: (lease: ActiveGpuLease) => void;
 }
 
 export type X402StepId =
@@ -85,6 +173,7 @@ export interface RegisterNodeInput {
   name: string;
   location: string;
   gpuModel: string;
+  hourlyRateUsdc: number;
   pricePerPromptUsdc: number;
 }
 
@@ -142,6 +231,16 @@ export interface TxActionResult {
 
 export interface ICompute402Adapter {
   getInitialSnapshot(): Promise<Compute402Snapshot>;
+  createLease(
+    input: StartLeaseInput,
+    callbacks: LeaseCallbacks
+  ): Promise<{ lease: ActiveGpuLease; txHash: string; snapshot: Compute402Snapshot }>;
+  terminateAndRefundLease(
+    leaseId: string
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }>;
+  cancelLeaseEarly(
+    leaseId: string
+  ): Promise<TxActionResult & { lease: ActiveGpuLease; refundedUsdc: number }>;
   executePrompt(
     prompt: string,
     callbacks: ExecutePromptCallbacks

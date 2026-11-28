@@ -157,6 +157,23 @@ export const NODE_REGISTRY_AND_VAULT_ABI = [
   },
   {
     type: "function",
+    name: "getHourlyRate",
+    stateMutability: "view",
+    inputs: [{ name: "nodeId", type: "uint256" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "setHourlyRate",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "nodeId", type: "uint256" },
+      { name: "rateUsdc", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
     name: "registerNode",
     stateMutability: "payable",
     inputs: [
@@ -166,6 +183,7 @@ export const NODE_REGISTRY_AND_VAULT_ABI = [
       { name: "maxShares", type: "uint256" },
       { name: "sharePriceUsdc", type: "uint256" },
       { name: "targetRevenueForFullVest", type: "uint256" },
+      { name: "hourlyRateUsdc", type: "uint256" },
     ],
     outputs: [{ name: "nodeId", type: "uint256" }],
   },
@@ -232,5 +250,83 @@ export const NODE_REVENUE_TOKEN_ABI = [
       { name: "usdcAmount", type: "uint256" },
       { name: "avaxAmount", type: "uint256" },
     ],
+  },
+] as const;
+
+export const COMPUTE_LEASE_MANAGER_ABI = [
+  {
+    type: "function",
+    name: "epochDuration",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "heartbeatGrace",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "getLease",
+    stateMutability: "view",
+    inputs: [{ name: "leaseId", type: "bytes32" }],
+    outputs: [
+      {
+        name: "",
+        type: "tuple",
+        components: [
+          { name: "leaseId", type: "bytes32" },
+          { name: "nodeId", type: "uint256" },
+          { name: "renter", type: "address" },
+          { name: "totalEpochs", type: "uint256" },
+          { name: "settledEpochs", type: "uint256" },
+          { name: "pricePerEpoch", type: "uint256" },
+          { name: "totalLockedUsdc", type: "uint256" },
+          { name: "startedAt", type: "uint256" },
+          { name: "lastEpochSettledAt", type: "uint256" },
+          { name: "workloadType", type: "string" },
+          { name: "status", type: "uint8" },
+        ],
+      },
+    ],
+  },
+  {
+    type: "function",
+    name: "createLease",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "leaseId", type: "bytes32" },
+      { name: "nodeId", type: "uint256" },
+      { name: "hoursCount", type: "uint256" },
+      { name: "workloadType", type: "string" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "settleEpoch",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "leaseId", type: "bytes32" },
+      { name: "telemetryHash", type: "bytes32" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "terminateAndRefund",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "leaseId", type: "bytes32" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "cancelEarly",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "leaseId", type: "bytes32" }],
+    outputs: [],
   },
 ] as const;

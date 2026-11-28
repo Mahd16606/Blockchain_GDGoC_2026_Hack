@@ -37,4 +37,8 @@ interface INodeRevenueToken {
     /// @notice Returns the total supply of revenue share tokens.
     /// @return Total token supply.
     function totalSupply() external view returns (uint256);
+
+    /// @notice One-time binds the `ComputeLeaseManager` contract authorized to distribute USDC lease revenue.
+    /// @param leaseManager_ Address of the deployed `ComputeLeaseManager`.
+    function setLeaseManager(address leaseManager_) external;
 }

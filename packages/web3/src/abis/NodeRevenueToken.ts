@@ -248,6 +248,19 @@ export const nodeRevenueTokenAbi = [
   },
   {
     "type": "function",
+    "name": "leaseManager",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "mint",
     "inputs": [
       {
@@ -339,6 +352,19 @@ export const nodeRevenueTokenAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "setLeaseManager",
+    "inputs": [
+      {
+        "name": "leaseManager_",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -547,6 +573,19 @@ export const nodeRevenueTokenAbi = [
   },
   {
     "type": "event",
+    "name": "LeaseManagerSet",
+    "inputs": [
+      {
+        "name": "leaseManager",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "SlashedAvaxDistributed",
     "inputs": [
       {
@@ -715,6 +754,11 @@ export const nodeRevenueTokenAbi = [
         "internalType": "address"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "LeaseManagerAlreadySet",
+    "inputs": []
   },
   {
     "type": "error",

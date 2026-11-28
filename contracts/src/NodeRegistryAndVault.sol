@@ -31,6 +31,9 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
     /// @notice Thrown when attempting to overwrite an already-configured `router` address.
     error RouterAlreadySet();
 
+    /// @notice Thrown when attempting to overwrite an already-configured `leaseManager` address.
+    error LeaseManagerAlreadySet();
+
     /// @notice Thrown when referencing a `nodeId` that has not been registered.
     error NodeNotFound();
 
@@ -124,6 +127,9 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
     /// @notice One-time bound `Compute402Router` authorized to record inference outcomes.
     address public router;
 
+    /// @notice One-time bound `ComputeLeaseManager` authorized to record hourly lease epoch outcomes.
+    address public leaseManager;
+
     /// @notice Minimum AVAX bond required to register or reactivate a compute node.
     uint256 public minBond;
 
@@ -134,9 +140,22 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
     ///      as a single `NodeInfo memory` struct return to avoid solc's 16-slot stack limit without `via_ir`.
     mapping(uint256 => NodeInfo) internal _nodes;
 
+    /// @notice Configured hourly dedicated GPU lease rate per node in 6-decimal USDC (e.g., `400_000` = `$0.40/hr`).
+    mapping(uint256 => uint256) public hourlyRatesUsdc;
+
     /// @notice Emitted once when the `Compute402Router` contract is bound.
     /// @param router Address of the bound router contract.
     event RouterSet(address indexed router);
+
+    /// @notice Emitted once when the `ComputeLeaseManager` contract is bound.
+    /// @param leaseManager Address of the bound lease manager contract.
+    event LeaseManagerSet(address indexed leaseManager);
+
+    /// @notice Emitted when a node host updates their hourly dedicated GPU lease rate.
+    /// @param nodeId Target compute node identifier.
+    /// @param oldRateUsdc Previous hourly rate in 6-decimal USDC.
+    /// @param newRateUsdc Updated hourly rate in 6-decimal USDC.
+    event HourlyRateUpdated(uint256 indexed nodeId, uint256 oldRateUsdc, uint256 newRateUsdc);
 
     /// @notice Emitted when a new compute node and its `NodeRevenueToken` are registered.
     /// @param nodeId Assigned node identifier.
@@ -215,9 +234,11 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
     /// @param fullReset True if all prior shares were clawed back and IPO/vesting state was cleanly reset.
     event NodeReactivated(uint256 indexed nodeId, address indexed host, uint256 newAvaxBond, bool fullReset);
 
-    /// @dev Restricts execution to the bound `Compute402Router` contract.
-    modifier onlyRouter() {
-        if (msg.sender != router) revert Unauthorized();
+    /// @dev Restricts execution to the bound `Compute402Router` or `ComputeLeaseManager` settlement modules.
+    modifier onlyAuthorizedSettlement() {
+        if (msg.sender != router && (leaseManager == address(0) || msg.sender != leaseManager)) {
+            revert Unauthorized();
+        }
         _;
     }
 
@@ -247,6 +268,39 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
 
         router = router_;
         emit RouterSet(router_);
+    }
+
+    /// @notice One-time binds the `ComputeLeaseManager` contract authorized to report hourly lease outcomes.
+    /// @param leaseManager_ Address of the deployed `ComputeLeaseManager`.
+    function setLeaseManager(address leaseManager_) external onlyOwner {
+        if (leaseManager_ == address(0)) revert ZeroAddress();
+        if (leaseManager != address(0)) revert LeaseManagerAlreadySet();
+
+        leaseManager = leaseManager_;
+        emit LeaseManagerSet(leaseManager_);
+
+        uint256 count = nextNodeId;
+        for (uint256 i = 1; i < count; ++i) {
+            INodeRevenueToken(_nodes[i].revenueToken).setLeaseManager(leaseManager_);
+        }
+    }
+
+    /// @notice Updates the hourly dedicated GPU lease rate (6-decimal USDC) for a node.
+    /// @param nodeId Target compute node identifier.
+    /// @param rateUsdc New hourly rate in 6-decimal USDC.
+    function setHourlyRate(uint256 nodeId, uint256 rateUsdc) external {
+        NodeInfo storage node = _nodes[nodeId];
+        if (node.host == address(0)) revert NodeNotFound();
+        if (msg.sender != node.host) revert Unauthorized();
+
+        uint256 oldRate = hourlyRatesUsdc[nodeId];
+        hourlyRatesUsdc[nodeId] = rateUsdc;
+        emit HourlyRateUpdated(nodeId, oldRate, rateUsdc);
+    }
+
+    /// @inheritdoc INodeRegistryAndVault
+    function getHourlyRate(uint256 nodeId) external view override returns (uint256) {
+        return hourlyRatesUsdc[nodeId];
     }
 
     /// @notice Updates the minimum AVAX collateral required for future registrations and reactivations.
@@ -279,6 +333,43 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
         uint256 sharePriceUsdc,
         uint256 targetRevenueForFullVest
     ) external payable nonReentrant returns (uint256 nodeId) {
+        nodeId = _registerNode(
+            metadataURI, tokenName, tokenSymbol, maxShares, sharePriceUsdc, targetRevenueForFullVest, 0
+        );
+    }
+
+    /// @notice Registers a new compute node with an explicit hourly dedicated GPU lease rate.
+    /// @param metadataURI Off-chain/IPFS metadata URI containing endpoint and GPU specs.
+    /// @param tokenName ERC-20 name for the node's revenue share token.
+    /// @param tokenSymbol ERC-20 symbol for the node's revenue share token.
+    /// @param maxShares Maximum shares available for primary sale (whole-share multiple >= `1e18`).
+    /// @param sharePriceUsdc Price per `1e18` whole share in 6-decimal USDC.
+    /// @param targetRevenueForFullVest Verified gross USDC protocol revenue required for 100% IPO vesting.
+    /// @param hourlyRateUsdc Hourly dedicated GPU lease rate in 6-decimal USDC (e.g., `400_000` = `$0.40/hr`).
+    /// @return nodeId Newly assigned sequential node identifier.
+    function registerNode(
+        string calldata metadataURI,
+        string calldata tokenName,
+        string calldata tokenSymbol,
+        uint256 maxShares,
+        uint256 sharePriceUsdc,
+        uint256 targetRevenueForFullVest,
+        uint256 hourlyRateUsdc
+    ) external payable nonReentrant returns (uint256 nodeId) {
+        nodeId = _registerNode(
+            metadataURI, tokenName, tokenSymbol, maxShares, sharePriceUsdc, targetRevenueForFullVest, hourlyRateUsdc
+        );
+    }
+
+    function _registerNode(
+        string calldata metadataURI,
+        string calldata tokenName,
+        string calldata tokenSymbol,
+        uint256 maxShares,
+        uint256 sharePriceUsdc,
+        uint256 targetRevenueForFullVest,
+        uint256 hourlyRateUsdc
+    ) private returns (uint256 nodeId) {
         if (router == address(0)) revert RouterNotSet();
         if (msg.value < minBond) revert InsufficientBond();
         if (bytes(metadataURI).length == 0) revert EmptyMetadata();
@@ -298,6 +389,11 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
             node.sharePriceUsdc = sharePriceUsdc;
             node.targetRevenueForFullVest = targetRevenueForFullVest;
             node.isActive = true;
+        }
+
+        if (hourlyRateUsdc > 0) {
+            hourlyRatesUsdc[nodeId] = hourlyRateUsdc;
+            emit HourlyRateUpdated(nodeId, 0, hourlyRateUsdc);
         }
 
         _emitNodeRegistered(nodeId, revenueToken, metadataURI);
@@ -384,7 +480,7 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
     }
 
     /// @inheritdoc INodeRegistryAndVault
-    function recordSuccess(uint256 nodeId, uint256 grossRevenueUsdc) external override onlyRouter {
+    function recordSuccess(uint256 nodeId, uint256 grossRevenueUsdc) external override onlyAuthorizedSettlement {
         NodeInfo storage node = _nodes[nodeId];
         if (node.host == address(0)) revert NodeNotFound();
 
@@ -396,7 +492,7 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
     }
 
     /// @inheritdoc INodeRegistryAndVault
-    function recordFailure(uint256 nodeId) external override onlyRouter {
+    function recordFailure(uint256 nodeId) external override onlyAuthorizedSettlement {
         NodeInfo storage node = _nodes[nodeId];
         if (node.host == address(0)) revert NodeNotFound();
 
@@ -522,12 +618,16 @@ contract NodeRegistryAndVault is Ownable, ReentrancyGuard, INodeRegistryAndVault
         }
     }
 
-    /// @dev Deploys a new `NodeRevenueToken` instance bound to this vault, the router, and USDC.
+    /// @dev Deploys a new `NodeRevenueToken` instance bound to this vault, the router, optional leaseManager, and USDC.
     function _deployRevenueToken(string calldata tokenName, string calldata tokenSymbol, uint256 nodeId)
         private
         returns (address)
     {
-        return address(new NodeRevenueToken(tokenName, tokenSymbol, nodeId, address(this), router, address(usdc)));
+        NodeRevenueToken token = new NodeRevenueToken(tokenName, tokenSymbol, nodeId, address(this), router, address(usdc));
+        if (leaseManager != address(0)) {
+            token.setLeaseManager(leaseManager);
+        }
+        return address(token);
     }
 
     /// @dev Emits `NodeRegistered` in an isolated stack frame to avoid non-IR calldata stack depth limits.
