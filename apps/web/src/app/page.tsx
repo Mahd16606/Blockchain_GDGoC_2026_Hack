@@ -3,13 +3,14 @@
 import * as React from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { AvalancheValueSection } from "@/components/landing/AvalancheValueSection";
 import { BlockchainBackground } from "@/components/landing/BlockchainBackground";
 import { FeaturesGrid } from "@/components/landing/FeaturesGrid";
 import { LandingFaq } from "@/components/landing/LandingFaq";
 import { LandingHero } from "@/components/landing/LandingHero";
 import { LandingNav } from "@/components/landing/LandingNav";
 import { LiveSyncSandbox } from "@/components/landing/LiveSyncSandbox";
-import { ValueComparisonSection } from "@/components/landing/ValueComparisonSection";
+import { UsersValueSection } from "@/components/landing/UsersValueSection";
 
 export default function LandingPage() {
   return (
@@ -30,13 +31,16 @@ export default function LandingPage() {
           {/* 4. Clean 6-Card Feature Grid */}
           <FeaturesGrid />
 
-          {/* 5. Dual-Card Value Split: Users vs. Avalanche */}
-          <ValueComparisonSection />
+          {/* 5. Dedicated Full-Screen Section 1: Users, Hosts & GPU Traders */}
+          <UsersValueSection />
 
-          {/* 6. Clean 4-Item FAQ Accordion */}
+          {/* 6. Dedicated Full-Screen Section 2: Avalanche Value & Scale */}
+          <AvalancheValueSection />
+
+          {/* 7. Clean 4-Item FAQ Accordion */}
           <LandingFaq />
 
-          {/* 7. Closing Conversion Band */}
+          {/* 8. Closing Conversion Band */}
           <section className="flex min-h-[75svh] w-full flex-col justify-center border-t border-[#27272A]/60 px-4 py-14 sm:px-6 sm:py-20 md:min-h-0">
             <div className="mx-auto w-full max-w-4xl rounded-2xl border border-[#27272A] bg-[#111114]/95 p-6 text-center backdrop-blur-[2px] sm:p-10">
               <h2 className="text-2xl font-semibold tracking-tight text-[#FAFAFA] sm:text-3xl">

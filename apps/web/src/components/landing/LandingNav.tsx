@@ -6,10 +6,11 @@ import { usePathname } from "next/navigation";
 import {
   ArrowRight,
   BookOpen,
+  Flame,
   HelpCircle,
   LayoutGrid,
   Menu,
-  Scale,
+  Users,
   Zap,
 } from "lucide-react";
 import { MobileNavDrawer } from "@/components/shell/MobileNavDrawer";
@@ -18,7 +19,8 @@ import { cn } from "@/lib/utils";
 const NAV_ANCHORS = [
   { id: "sandbox", label: "See it in Action", subtitle: "Live escrow sandbox", icon: Zap },
   { id: "features", label: "Features", subtitle: "6 core guarantees", icon: LayoutGrid },
-  { id: "value", label: "Avalanche & Pricing", subtitle: "65% cheaper compute", icon: Scale },
+  { id: "for-users", label: "For Users", subtitle: "Save 65% or earn USDC", icon: Users },
+  { id: "for-avalanche", label: "For Avalanche", subtitle: "AVAX burn & RWA scale", icon: Flame },
   { id: "faq", label: "FAQ", subtitle: "Quick plain answers", icon: HelpCircle },
 ];
 
@@ -111,14 +113,14 @@ export function LandingNav() {
           {/* Center: Clean Section Anchor Links + Docs Tab (Desktop) */}
           <nav
             aria-label="Landing page sections"
-            className="hidden items-center gap-6 text-sm text-[#A1A1AA] md:flex"
+            className="hidden items-center gap-4 text-sm text-[#A1A1AA] md:flex lg:gap-6"
           >
             {NAV_ANCHORS.map((item) => (
               <Link
                 key={item.id}
                 href={`/#${item.id}`}
                 onClick={(e) => handleAnchorClick(e, item.id)}
-                className="rounded-sm transition-colors hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70"
+                className="whitespace-nowrap rounded-sm transition-colors hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70"
               >
                 {item.label}
               </Link>
