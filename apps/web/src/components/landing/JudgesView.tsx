@@ -173,7 +173,7 @@ export function JudgesView() {
           {MARKET_STATS.map((stat) => (
             <div
               key={stat.label}
-              className="rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+              className="rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
             >
               <div
                 className={`font-mono text-2xl font-semibold tracking-tight tabular sm:text-3xl ${stat.accent}`}
@@ -206,7 +206,7 @@ export function JudgesView() {
             return (
               <div
                 key={card.title}
-                className="rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+                className="rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
               >
                 <div
                   className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border ${card.iconColor}`}
@@ -231,7 +231,7 @@ export function JudgesView() {
         className="grid grid-cols-1 gap-4 lg:grid-cols-2"
       >
         {/* Left Card: Simple Revenue Split */}
-        <div className="flex flex-col justify-between rounded-2xl border border-[#27272A] bg-[#111114] p-6">
+        <div className="flex flex-col justify-between rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-6">
           <div>
             <h2 className="text-base font-semibold tracking-tight text-[#FAFAFA]">
               Simple Revenue Split (Per Prompt)
@@ -287,7 +287,7 @@ export function JudgesView() {
         </div>
 
         {/* Right Card: Real-World Applications */}
-        <div className="rounded-2xl border border-[#27272A] bg-[#111114] p-6">
+        <div className="rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-6">
           <h2 className="text-base font-semibold tracking-tight text-[#FAFAFA]">
             Real-World Applications
           </h2>
@@ -341,7 +341,7 @@ export function JudgesView() {
             return (
               <div
                 key={step.title}
-                className="rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+                className="rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#27272A] bg-[#18181B] text-[#E84142]">
@@ -381,7 +381,7 @@ export function JudgesView() {
           {GRANT_MILESTONES.map((milestone) => (
             <div
               key={milestone.phase}
-              className="rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+              className="rounded-2xl border border-[#27272A] bg-[#111114]/90 backdrop-blur-[2px] p-5"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-semibold text-[#FAFAFA]">
