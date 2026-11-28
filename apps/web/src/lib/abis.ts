@@ -33,6 +33,24 @@ export const ERC20_ABI = [
     inputs: [],
     outputs: [{ name: "", type: "uint8" }],
   },
+  {
+    type: "error",
+    name: "ERC20InsufficientBalance",
+    inputs: [
+      { name: "sender", type: "address" },
+      { name: "balance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ERC20InsufficientAllowance",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "allowance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
 ] as const;
 
 export const COMPUTE402_ROUTER_ABI = [
@@ -96,6 +114,13 @@ export const COMPUTE402_ROUTER_ABI = [
 ] as const;
 
 export const NODE_REGISTRY_AND_VAULT_ABI = [
+  {
+    type: "function",
+    name: "usdc",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
   {
     type: "function",
     name: "nextNodeId",
@@ -213,6 +238,36 @@ export const NODE_REGISTRY_AND_VAULT_ABI = [
       { name: "shareAmount", type: "uint256" },
     ],
     outputs: [],
+  },
+  { type: "error", name: "NodeNotFound", inputs: [] },
+  { type: "error", name: "NodeNotActive", inputs: [] },
+  { type: "error", name: "NodeAlreadySlashed", inputs: [] },
+  { type: "error", name: "NodeNotSlashed", inputs: [] },
+  { type: "error", name: "InsufficientBond", inputs: [] },
+  { type: "error", name: "InvalidShareConfig", inputs: [] },
+  { type: "error", name: "InvalidShareAmount", inputs: [] },
+  { type: "error", name: "ExceedsMaxShares", inputs: [] },
+  { type: "error", name: "InsufficientShares", inputs: [] },
+  { type: "error", name: "NothingToClaim", inputs: [] },
+  { type: "error", name: "SlashThresholdNotMet", inputs: [] },
+  { type: "error", name: "Unauthorized", inputs: [] },
+  {
+    type: "error",
+    name: "ERC20InsufficientBalance",
+    inputs: [
+      { name: "sender", type: "address" },
+      { name: "balance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ERC20InsufficientAllowance",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "allowance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
   },
 ] as const;
 

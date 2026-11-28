@@ -110,8 +110,17 @@ export function normalizeWeb3Error(error: unknown): string {
   if (lower.includes("insufficientshares")) {
     return "No shares held to claw back";
   }
+  if (lower.includes("maximum stake") || lower.includes("unvested share limit")) {
+    return raw.replace(/^Error:\s*/i, "").split("\n")[0].trim();
+  }
   if (lower.includes("exceedsmaxshares")) {
-    return "Exceeds node maximum share supply";
+    return "Maximum stake is already bought — exceeds this GPU's share protection limit";
+  }
+  if (lower.includes("erc20insufficientallowance")) {
+    return "USDC allowance too low — please retry approval";
+  }
+  if (lower.includes("erc20insufficientbalance")) {
+    return "Insufficient Fuji USDC balance for this purchase";
   }
   if (lower.includes("nothingtoclaim")) {
     return "No claimable dividends yet";

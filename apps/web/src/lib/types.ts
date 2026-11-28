@@ -17,6 +17,11 @@ export interface GpuNode {
   milestoneTarget: number;
   earnedUsdc: number;
   unvestedUsdc: number;
+  maxShares?: number;
+  sharesSold?: number;
+  sharePriceUsdc?: number;
+  remainingSharesUsdc?: number;
+  totalRaisedUsdc?: number;
   status: NodeStatus;
   isKilled: boolean;
   clawedBack?: boolean;

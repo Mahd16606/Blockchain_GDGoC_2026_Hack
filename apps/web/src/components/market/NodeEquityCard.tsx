@@ -10,6 +10,7 @@ import {
   RotateCcw,
   ShieldCheck,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCompute402 } from "@/context/Compute402Context";
@@ -47,6 +48,22 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
     0,
     Math.min(100, (node.milestoneCompleted / Math.max(1, node.milestoneTarget)) * 100)
   );
+
+  const hasShareCap =
+    node.maxShares !== undefined &&
+    node.sharePriceUsdc !== undefined &&
+    node.maxShares > 0 &&
+    node.sharePriceUsdc > 0;
+  const maxCapUsdc = hasShareCap
+    ? (node.maxShares ?? 0) * (node.sharePriceUsdc ?? 0)
+    : undefined;
+  const remainingSharesUsdc = node.remainingSharesUsdc;
+  const isMaxStakeReached =
+    remainingSharesUsdc !== undefined && remainingSharesUsdc <= 0.001;
+  const buyAmountUsdc =
+    remainingSharesUsdc !== undefined && remainingSharesUsdc > 0 && remainingSharesUsdc < 5
+      ? Number(remainingSharesUsdc.toFixed(2))
+      : 5;
 
   const isBuyingThis =
     activeNodeAction?.nodeId === node.id && activeNodeAction.action === "buy";
@@ -216,11 +233,25 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
               />
             </div>
 
-            <p className="text-[11px] text-[#A1A1AA] tabular">
-              {isClawedBack
-                ? "$0 — clawed back"
-                : `$${node.unvestedUsdc.toFixed(0)} unvested investor protection`}
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-[#A1A1AA] tabular-nums">
+              <span>
+                {isClawedBack
+                  ? "$0.00 — clawed back"
+                  : `$${node.unvestedUsdc.toFixed(2)} unvested investor protection`}
+              </span>
+              {maxCapUsdc !== undefined && remainingSharesUsdc !== undefined && (
+                <span
+                  className={cn(
+                    "font-mono text-[10px]",
+                    isMaxStakeReached ? "text-[#F59E0B]" : "text-[#71717A]"
+                  )}
+                >
+                  {isMaxStakeReached
+                    ? `Max cap ($${maxCapUsdc.toFixed(0)}) reached`
+                    : `$${remainingSharesUsdc.toFixed(2)} / $${maxCapUsdc.toFixed(0)} left`}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Slash Guard & Your Position Row */}
@@ -273,16 +304,33 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
 
         {/* Adaptive Action Footer (Option A — Progressive Disclosure) */}
         <div className="space-y-2 pt-1">
-          {!isSlashed && !isSlashable && (
+          {!isSlashed && !isSlashable && isMaxStakeReached && (
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() =>
+                toast.error("Maximum stake already bought", {
+                  description: `All $${(maxCapUsdc ?? 10).toFixed(2)} of shares for ${node.name} are filled (unvested protection cap reached).`,
+                })
+              }
+              className="min-h-[44px] w-full rounded-xl border-[#27272A] bg-[#09090B] text-[#A1A1AA] hover:border-[#3F3F46] hover:text-[#FAFAFA]"
+            >
+              Max Stake Reached (${(maxCapUsdc ?? 10).toFixed(0)} Cap)
+            </Button>
+          )}
+
+          {!isSlashed && !isSlashable && !isMaxStakeReached && (
             <Button
               variant="secondary"
               size="md"
               loading={isBuyingThis}
-              onClick={() => void buyShares(node.id, 5)}
+              onClick={() => void buyShares(node.id, buyAmountUsdc)}
               className="min-h-[44px] w-full rounded-xl border-[#3F3F46] bg-[#18181B] text-[#FAFAFA] hover:bg-[#27272A]"
             >
               <Plus className="h-4 w-4" />
-              Buy Shares ($5)
+              {buyAmountUsdc < 5
+                ? `Buy Remaining ($${buyAmountUsdc.toFixed(2)})`
+                : "Buy Shares ($5)"}
             </Button>
           )}
 

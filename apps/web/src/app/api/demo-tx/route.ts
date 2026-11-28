@@ -230,12 +230,25 @@ export async function POST(request: Request) {
         throw new Error("NEXT_PUBLIC_REGISTRY_ADDRESS is not configured");
       }
 
-      const nodeInfo = await publicClient.readContract({
-        address: fujiConfig.registryAddress,
-        abi: NODE_REGISTRY_AND_VAULT_ABI,
-        functionName: "getNode",
-        args: [BigInt(body.nodeId)],
-      });
+      const [nodeInfo, onChainUsdc] = await Promise.all([
+        publicClient.readContract({
+          address: fujiConfig.registryAddress,
+          abi: NODE_REGISTRY_AND_VAULT_ABI,
+          functionName: "getNode",
+          args: [BigInt(body.nodeId)],
+        }),
+        publicClient
+          .readContract({
+            address: fujiConfig.registryAddress,
+            abi: NODE_REGISTRY_AND_VAULT_ABI,
+            functionName: "usdc",
+          })
+          .catch(() => fujiConfig.usdcAddress),
+      ]);
+
+      if (!nodeInfo.isActive || nodeInfo.isSlashed) {
+        throw new Error("NodeNotActive");
+      }
 
       const sharePriceUsdc = nodeInfo.sharePriceUsdc;
       const desiredUsdc = parseUnits(body.amountUsdc.toFixed(6), 6);
@@ -245,19 +258,55 @@ export async function POST(request: Request) {
             ? desiredUsdc / sharePriceUsdc
             : ONE
           : ONE;
+
+      const remainingWholeShares =
+        nodeInfo.maxShares > nodeInfo.sharesSold
+          ? (nodeInfo.maxShares - nodeInfo.sharesSold) / SHARE_UNIT
+          : ZERO;
+
+      if (remainingWholeShares === ZERO) {
+        throw new Error(
+          "Maximum stake is already bought — 100% of this GPU's unvested share limit is filled"
+        );
+      }
+      if (wholeShares > remainingWholeShares) {
+        const remainingUsd = (
+          Number(remainingWholeShares * sharePriceUsdc) / 1e6
+        ).toFixed(2);
+        const maxUsd = (
+          Number((nodeInfo.maxShares / SHARE_UNIT) * sharePriceUsdc) / 1e6
+        ).toFixed(2);
+        throw new Error(
+          `Exceeds unvested share limit ($${maxUsd} max) — only $${remainingUsd} remaining`
+        );
+      }
+
       const shareAmount = wholeShares * SHARE_UNIT;
       const grossUsdc = wholeShares * sharePriceUsdc;
+      const usdcToken = onChainUsdc || fujiConfig.usdcAddress;
 
-      const allowance = await publicClient.readContract({
-        address: fujiConfig.usdcAddress,
-        abi: ERC20_ABI,
-        functionName: "allowance",
-        args: [account.address, fujiConfig.registryAddress],
-      });
+      const [usdcBalance, allowance] = await Promise.all([
+        publicClient.readContract({
+          address: usdcToken,
+          abi: ERC20_ABI,
+          functionName: "balanceOf",
+          args: [account.address],
+        }),
+        publicClient.readContract({
+          address: usdcToken,
+          abi: ERC20_ABI,
+          functionName: "allowance",
+          args: [account.address, fujiConfig.registryAddress],
+        }),
+      ]);
+
+      if (usdcBalance < grossUsdc) {
+        throw new Error("ERC20InsufficientBalance");
+      }
 
       if (allowance < grossUsdc) {
         const approveHash = await walletClient.writeContract({
-          address: fujiConfig.usdcAddress,
+          address: usdcToken,
           abi: ERC20_ABI,
           functionName: "approve",
           args: [fujiConfig.registryAddress, grossUsdc],
@@ -273,7 +322,10 @@ export async function POST(request: Request) {
       });
       await publicClient.waitForTransactionReceipt({ hash: txHash });
 
-      return NextResponse.json({ txHash });
+      return NextResponse.json({
+        txHash,
+        purchasedUsdc: Number(grossUsdc) / 1e6,
+      });
     }
 
     if (body.action === "claimDividends") {

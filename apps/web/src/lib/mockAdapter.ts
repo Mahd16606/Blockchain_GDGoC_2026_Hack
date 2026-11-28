@@ -1169,6 +1169,20 @@ class MockCompute402Adapter implements ICompute402Adapter {
     const ipoFeeUsdc = round(amountUsdc * 0.02, 6);
     const netEquityUsdc = round(amountUsdc - ipoFeeUsdc, 4);
 
+    // Reflect newly raised investor capital in the node's unvested protection pool
+    const unvestedRatio = Math.max(
+      0,
+      1 - node.milestoneCompleted / Math.max(1, node.milestoneTarget)
+    );
+    node.unvestedUsdc = round(node.unvestedUsdc + netEquityUsdc * unvestedRatio, 2);
+    node.totalRaisedUsdc = round((node.totalRaisedUsdc ?? 0) + amountUsdc, 2);
+    if (node.remainingSharesUsdc !== undefined) {
+      node.remainingSharesUsdc = round(
+        Math.max(0, node.remainingSharesUsdc - amountUsdc),
+        2
+      );
+    }
+
     const existing = this.state.wallet.positions[nodeId] ?? {
       shares: 0,
       equityUsdc: 0,

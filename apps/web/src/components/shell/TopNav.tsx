@@ -6,6 +6,7 @@ import {
   BookOpen,
   Cpu,
   ExternalLink,
+  HelpCircle,
   Home,
   Menu,
   MessageSquare,
@@ -59,7 +60,11 @@ const WORKSPACE_TABS: MobileTabItem[] = [
   },
 ];
 
-export function TopNav() {
+interface TopNavProps {
+  onOpenTutorial?: () => void;
+}
+
+export function TopNav({ onOpenTutorial }: TopNavProps) {
   const {
     activeTab,
     setActiveTab,
@@ -136,8 +141,20 @@ export function TopNav() {
             <TabSwitcher />
           </div>
 
-          {/* Right: Compact Wallet Trigger Pill */}
-          <div className="flex shrink-0 items-center justify-end">
+          {/* Right: Guide Trigger + Compact Wallet Trigger Pill */}
+          <div className="flex shrink-0 items-center justify-end gap-2">
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={onOpenTutorial}
+                aria-label="Open interactive guide"
+                title="How to use this tab"
+                className="inline-flex min-h-[40px] min-w-[40px] shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#27272A] bg-[#111114] px-2.5 text-xs font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:bg-[#18181B] hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:px-3"
+              >
+                <HelpCircle className="h-4 w-4 text-[#E84142]" aria-hidden="true" />
+                <span className="hidden lg:inline">Guide</span>
+              </button>
+            )}
             <WalletPopover />
           </div>
         </div>
@@ -151,6 +168,20 @@ export function TopNav() {
         networkLabel="Avalanche Fuji • Live"
         footer={
           <div className="space-y-2">
+            {onOpenTutorial && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onOpenTutorial();
+                }}
+                className="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#E84142]/40 bg-[#E84142]/12 px-3 text-xs font-semibold text-[#FAFAFA] transition-colors hover:bg-[#E84142]/20"
+              >
+                <HelpCircle className="h-4 w-4 text-[#E84142]" aria-hidden="true" />
+                <span>Interactive App Tour</span>
+              </button>
+            )}
+
             <div className="grid grid-cols-2 gap-2">
               <Link
                 href="/docs"

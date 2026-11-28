@@ -194,6 +194,7 @@ class LiveCompute402Adapter implements ICompute402Adapter {
     browserAddress: null,
   };
   private demoAgentAddress: Address | null = null;
+  private resolvedUsdcAddress: Address | null = null;
   private revenueTokens = new Map<string, Address>();
   private killedLocalNodes = new Set<string>();
   private txCounter = 0;
@@ -295,11 +296,26 @@ class LiveCompute402Adapter implements ICompute402Adapter {
     // 1. Read on-chain registered nodes from NodeRegistryAndVault if configured
     if (fujiConfig.registryAddress) {
       try {
-        const nextIdBig = await publicClient.readContract({
-          address: fujiConfig.registryAddress,
-          abi: NODE_REGISTRY_AND_VAULT_ABI,
-          functionName: "nextNodeId",
-        });
+        const [nextIdBig, onChainUsdc] = await Promise.all([
+          publicClient.readContract({
+            address: fujiConfig.registryAddress,
+            abi: NODE_REGISTRY_AND_VAULT_ABI,
+            functionName: "nextNodeId",
+          }),
+          this.resolvedUsdcAddress
+            ? Promise.resolve(this.resolvedUsdcAddress)
+            : publicClient
+                .readContract({
+                  address: fujiConfig.registryAddress,
+                  abi: NODE_REGISTRY_AND_VAULT_ABI,
+                  functionName: "usdc",
+                })
+                .catch(() => fujiConfig.usdcAddress),
+        ]);
+        if (onChainUsdc && onChainUsdc !== ZERO_ADDRESS) {
+          this.resolvedUsdcAddress = onChainUsdc;
+        }
+        const activeUsdcAddr = this.resolvedUsdcAddress ?? fujiConfig.usdcAddress;
         const count = Math.max(0, Number(nextIdBig) - 1);
 
         const treasuryAddr =
@@ -317,7 +333,7 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         if (treasuryAddr && treasuryAddr !== ZERO_ADDRESS) {
           const treasuryBal = await publicClient
             .readContract({
-              address: fujiConfig.usdcAddress,
+              address: activeUsdcAddr,
               abi: ERC20_ABI,
               functionName: "balanceOf",
               args: [treasuryAddr],
@@ -404,6 +420,13 @@ class LiveCompute402Adapter implements ICompute402Adapter {
               : ZERO;
           const unvestedUsdc = round(Number(formatUnits(unvestedBig, 6)), 2);
 
+          const maxSharesNum = Number(formatUnits(nodeInfo.maxShares, 18));
+          const sharesSoldNum = Number(formatUnits(nodeInfo.sharesSold, 18));
+          const sharePriceNum = Number(formatUnits(nodeInfo.sharePriceUsdc, 6));
+          const remainingSharesNum = Math.max(0, maxSharesNum - sharesSoldNum);
+          const remainingSharesUsdc = round(remainingSharesNum * sharePriceNum, 2);
+          const totalRaisedUsdc = round(sharesSoldNum * sharePriceNum, 2);
+
           const targetRev = Number(formatUnits(nodeInfo.targetRevenueForFullVest, 6));
           const actualRev = Number(formatUnits(nodeInfo.totalProtocolRevenue, 6));
           const vestPct =
@@ -446,6 +469,11 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             milestoneTarget: 100,
             earnedUsdc,
             unvestedUsdc,
+            maxShares: maxSharesNum,
+            sharesSold: sharesSoldNum,
+            sharePriceUsdc: sharePriceNum,
+            remainingSharesUsdc,
+            totalRaisedUsdc,
             status,
             isKilled,
             clawedBack: nodeInfo.hasClawbackOccurred && unvestedUsdc <= 0,
@@ -547,13 +575,14 @@ class LiveCompute402Adapter implements ICompute402Adapter {
     let avaxBalance = 0;
 
     if (activeAddress) {
+      const balanceUsdcAddr = this.resolvedUsdcAddress ?? fujiConfig.usdcAddress;
       const [avaxRaw, usdcRaw] = await Promise.all([
         publicClient
           .getBalance({ address: activeAddress })
           .catch(() => ZERO),
         publicClient
           .readContract({
-            address: fujiConfig.usdcAddress,
+            address: balanceUsdcAddr,
             abi: ERC20_ABI,
             functionName: "balanceOf",
             args: [activeAddress],
@@ -1544,31 +1573,76 @@ class LiveCompute402Adapter implements ICompute402Adapter {
         if (!account) throw new Error("Connect wallet first");
 
         const walletClient = await getBrowserWalletClient(account);
-        const nodeInfo = await publicClient.readContract({
-          address: fujiConfig.registryAddress,
-          abi: NODE_REGISTRY_AND_VAULT_ABI,
-          functionName: "getNode",
-          args: [BigInt(numericId)],
-        });
+        const [nodeInfo, onChainUsdc] = await Promise.all([
+          publicClient.readContract({
+            address: fujiConfig.registryAddress,
+            abi: NODE_REGISTRY_AND_VAULT_ABI,
+            functionName: "getNode",
+            args: [BigInt(numericId)],
+          }),
+          this.resolvedUsdcAddress
+            ? Promise.resolve(this.resolvedUsdcAddress)
+            : publicClient
+                .readContract({
+                  address: fujiConfig.registryAddress,
+                  abi: NODE_REGISTRY_AND_VAULT_ABI,
+                  functionName: "usdc",
+                })
+                .catch(() => fujiConfig.usdcAddress),
+        ]);
+        const usdcToken = onChainUsdc || fujiConfig.usdcAddress;
 
         const desiredUsdc = parseUnits(amountUsdc.toFixed(6), 6);
         const wholeShares =
           nodeInfo.sharePriceUsdc > ZERO && desiredUsdc >= nodeInfo.sharePriceUsdc
             ? desiredUsdc / nodeInfo.sharePriceUsdc
             : ONE;
+        const remainingWholeShares =
+          nodeInfo.maxShares > nodeInfo.sharesSold
+            ? (nodeInfo.maxShares - nodeInfo.sharesSold) / SHARE_UNIT
+            : ZERO;
+        if (remainingWholeShares === ZERO) {
+          throw new Error(
+            "Maximum stake is already bought — 100% of this GPU's unvested share limit is filled"
+          );
+        }
+        if (wholeShares > remainingWholeShares) {
+          const remainingUsd = (
+            Number(remainingWholeShares * nodeInfo.sharePriceUsdc) / 1e6
+          ).toFixed(2);
+          const maxUsd = (
+            Number((nodeInfo.maxShares / SHARE_UNIT) * nodeInfo.sharePriceUsdc) / 1e6
+          ).toFixed(2);
+          throw new Error(
+            `Exceeds unvested share limit ($${maxUsd} max) — only $${remainingUsd} remaining`
+          );
+        }
+
         const shareAmount = wholeShares * SHARE_UNIT;
         const grossUsdc = wholeShares * nodeInfo.sharePriceUsdc;
 
-        const allowance = await publicClient.readContract({
-          address: fujiConfig.usdcAddress,
-          abi: ERC20_ABI,
-          functionName: "allowance",
-          args: [account, fujiConfig.registryAddress],
-        });
+        const [usdcBalance, allowance] = await Promise.all([
+          publicClient.readContract({
+            address: usdcToken,
+            abi: ERC20_ABI,
+            functionName: "balanceOf",
+            args: [account],
+          }),
+          publicClient.readContract({
+            address: usdcToken,
+            abi: ERC20_ABI,
+            functionName: "allowance",
+            args: [account, fujiConfig.registryAddress],
+          }),
+        ]);
+
+        if (usdcBalance < grossUsdc) {
+          throw new Error("ERC20InsufficientBalance");
+        }
 
         if (allowance < grossUsdc) {
           const approveHash = await walletClient.writeContract({
-            address: fujiConfig.usdcAddress,
+            address: usdcToken,
             abi: ERC20_ABI,
             functionName: "approve",
             args: [fujiConfig.registryAddress, grossUsdc],
