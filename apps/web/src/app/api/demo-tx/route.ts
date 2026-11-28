@@ -97,25 +97,58 @@ export async function POST(request: Request) {
       if (!fujiConfig.leaseManagerAddress || !fujiConfig.registryAddress) {
         throw new Error("NEXT_PUBLIC_LEASE_MANAGER_ADDRESS is not configured");
       }
+      const [boundRegistry, boundUsdc] = await Promise.all([
+        publicClient
+          .readContract({
+            address: fujiConfig.leaseManagerAddress,
+            abi: COMPUTE_LEASE_MANAGER_ABI,
+            functionName: "registry",
+          })
+          .catch(() => fujiConfig.registryAddress),
+        publicClient
+          .readContract({
+            address: fujiConfig.leaseManagerAddress,
+            abi: COMPUTE_LEASE_MANAGER_ABI,
+            functionName: "usdc",
+          })
+          .catch(() => fujiConfig.usdcAddress),
+      ]);
+      const registryAddr = boundRegistry || fujiConfig.registryAddress;
+      const usdcAddr = boundUsdc || fujiConfig.usdcAddress;
+
       const hourlyRate = await publicClient.readContract({
-        address: fujiConfig.registryAddress,
+        address: registryAddr,
         abi: NODE_REGISTRY_AND_VAULT_ABI,
         functionName: "getHourlyRate",
         args: [BigInt(body.nodeId)],
       });
+      if (hourlyRate === ZERO) {
+        throw new Error("HourlyRateNotSet");
+      }
       const hoursBig = BigInt(Math.max(1, Math.min(24, Math.round(body.hoursCount))));
       const pricePerEpoch = hourlyRate / BigInt(4);
       const totalCost = pricePerEpoch * hoursBig * BigInt(4);
 
-      const allowance = await publicClient.readContract({
-        address: fujiConfig.usdcAddress,
-        abi: ERC20_ABI,
-        functionName: "allowance",
-        args: [account.address, fujiConfig.leaseManagerAddress],
-      });
+      const [usdcBalance, allowance] = await Promise.all([
+        publicClient.readContract({
+          address: usdcAddr,
+          abi: ERC20_ABI,
+          functionName: "balanceOf",
+          args: [account.address],
+        }),
+        publicClient.readContract({
+          address: usdcAddr,
+          abi: ERC20_ABI,
+          functionName: "allowance",
+          args: [account.address, fujiConfig.leaseManagerAddress],
+        }),
+      ]);
+      if (usdcBalance < totalCost) {
+        throw new Error("ERC20InsufficientBalance");
+      }
       if (allowance < totalCost) {
         const approveHash = await walletClient.writeContract({
-          address: fujiConfig.usdcAddress,
+          address: usdcAddr,
           abi: ERC20_ABI,
           functionName: "approve",
           args: [fujiConfig.leaseManagerAddress, totalCost * BigInt(4)],

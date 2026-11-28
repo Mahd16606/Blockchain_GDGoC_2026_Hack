@@ -311,6 +311,20 @@ export const NODE_REVENUE_TOKEN_ABI = [
 export const COMPUTE_LEASE_MANAGER_ABI = [
   {
     type: "function",
+    name: "registry",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    type: "function",
+    name: "usdc",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+  {
+    type: "function",
     name: "epochDuration",
     stateMutability: "view",
     inputs: [],
@@ -383,5 +397,31 @@ export const COMPUTE_LEASE_MANAGER_ABI = [
     stateMutability: "nonpayable",
     inputs: [{ name: "leaseId", type: "bytes32" }],
     outputs: [],
+  },
+  { type: "error", name: "HourlyRateNotSet", inputs: [] },
+  { type: "error", name: "EpochNotReady", inputs: [] },
+  { type: "error", name: "HeartbeatGraceNotElapsed", inputs: [] },
+  { type: "error", name: "LeaseNotActive", inputs: [] },
+  { type: "error", name: "NodeNotActive", inputs: [] },
+  { type: "error", name: "NodeNotFound", inputs: [] },
+  { type: "error", name: "InvalidDuration", inputs: [] },
+  { type: "error", name: "Unauthorized", inputs: [] },
+  {
+    type: "error",
+    name: "ERC20InsufficientBalance",
+    inputs: [
+      { name: "sender", type: "address" },
+      { name: "balance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
+  },
+  {
+    type: "error",
+    name: "ERC20InsufficientAllowance",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "allowance", type: "uint256" },
+      { name: "needed", type: "uint256" },
+    ],
   },
 ] as const;

@@ -18,10 +18,23 @@ const DEFAULT_NODE_B_TOKEN =
   "0x2f0c605F528Cd60624F83Ab2F3750C13D637ab2e" as Address;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
+// Deprecated V1 Fuji addresses (pre-ComputeLeaseManager / pre-getHourlyRate)
+// plus Circle Fuji USDC (unlinked to V2 MockUSDC vault). If left in hosting env vars,
+// automatically fall back to the authoritative V2 Fuji deployment above.
+const DEPRECATED_V1_ADDRESSES = new Set([
+  "0x56fe6b5f3646dd3b6880291ad3f897d3bc26ced9", // V1 NodeRegistryAndVault (no getHourlyRate)
+  "0xf5b978164b719d8cffdaebe480359a08b3e0d83b", // V1 Compute402Router
+  "0x0dc21bc674af456411d98d01e79ed98e7eadfbe6", // V1 MockUSDC
+  "0x5b6c947cbd0196dfdc55fdc32e1dbed143d5f373", // V1 Node A RevenueToken
+  "0x8c8d54b14e1d454a2260dd68ce29230fdb948c33", // V1 Node B RevenueToken
+  "0x5425890298aed601595a70ab815c96711a31bc65", // Circle Fuji USDC (V2 uses MockUSDC 0x9e3B...)
+]);
+
 function parseAddress(value: string | undefined): Address | null {
   if (!value) return null;
   const trimmed = value.trim();
   if (!trimmed || trimmed === ZERO_ADDRESS) return null;
+  if (DEPRECATED_V1_ADDRESSES.has(trimmed.toLowerCase())) return null;
   return isAddress(trimmed) ? (trimmed as Address) : null;
 }
 

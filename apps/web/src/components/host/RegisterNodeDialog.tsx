@@ -16,7 +16,7 @@ import { formatAvax } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 const GPU_MODELS = ["RTX 4060", "RTX 4070", "RTX 4090", "NVIDIA A100"] as const;
-const REQUIRED_BOND_AVAX = 0.2;
+const REQUIRED_BOND_AVAX = 0.1;
 
 export function RegisterNodeDialog() {
   const { nodes, wallet, loading, registerNode } = useCompute402();
@@ -203,7 +203,7 @@ export function RegisterNodeDialog() {
             <div className="flex items-center justify-between">
               <span className="text-[#A1A1AA]">Fuji Demo Bond</span>
               <span className="font-mono font-semibold text-[#FAFAFA] tabular">
-                0.20 AVAX (Min on-chain)
+                0.10 AVAX (Min on-chain)
               </span>
             </div>
 
