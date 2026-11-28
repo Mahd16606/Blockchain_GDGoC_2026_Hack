@@ -65,9 +65,10 @@ function drawRoundedSquare(
 }
 
 function createNodes(width: number, height: number): MeshNode[] {
+  const isSmallMobile = width < 640;
   const isMobile = width < 768;
-  const count = isMobile ? 18 : 32;
-  const cols = isMobile ? 4 : 8;
+  const count = isSmallMobile ? 14 : isMobile ? 18 : 32;
+  const cols = isSmallMobile ? 3 : isMobile ? 4 : 8;
   const rows = Math.ceil(count / cols);
   const cellW = width / cols;
   const cellH = height / rows;
@@ -196,7 +197,7 @@ export function BlockchainBackground() {
     let lastTimestamp = 0;
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const targetPulseCount = () => (width < 768 ? 3 : 5);
+    const targetPulseCount = () => (width < 640 ? 2 : width < 768 ? 3 : 5);
 
     const configureCanvas = () => {
       width = window.innerWidth;

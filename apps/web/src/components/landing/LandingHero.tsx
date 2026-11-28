@@ -22,49 +22,55 @@ export function LandingHero() {
   );
 
   return (
-    <section className="mx-auto max-w-4xl px-6 pb-10 pt-10 text-center sm:pb-12 sm:pt-14">
+    <section className="mx-auto w-full max-w-4xl px-4 pb-8 pt-6 text-center sm:px-6 sm:pb-10 sm:pt-10">
       {/* Compact Eyebrow Pill */}
       <div className="inline-flex items-center gap-2 rounded-full border border-[#27272A] bg-[#111114]/90 px-3.5 py-1.5 text-xs font-medium text-[#A1A1AA] backdrop-blur-[2px]">
-        <span className="relative flex h-2 w-2" aria-hidden="true">
+        <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#10B981] opacity-60" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-[#10B981]" />
         </span>
-        <span>Built on Avalanche • Hourly GPU RWA + x402</span>
+        <span>SERAC • Built on Avalanche</span>
       </div>
 
-      {/* Line 1 — The Problem */}
-      <p className="mx-auto mt-6 max-w-3xl text-sm font-medium leading-relaxed text-[#FDA4AF]/90 sm:text-base">
-        Cloud GPUs cost up to{" "}
-        <span className="font-mono font-semibold text-[#F43F5E] tabular-nums">
-          $0.89/hr
-        </span>{" "}
-        and block local builders—while thousands of RTX GPUs sit idle overnight.
+      {/* Problem Line (Red Text Above Headline) */}
+      <p className="mx-auto mt-5 max-w-2xl text-sm font-medium leading-relaxed text-[#F43F5E] sm:text-base">
+        Cloud GPUs are expensive and hard to access—while thousands of local RTX
+        GPUs sit idle overnight.
       </p>
 
-      {/* Line 2 — The Solution */}
-      <h1 className="mx-auto mt-3 max-w-4xl text-3xl font-semibold leading-[1.12] tracking-tight text-[#FAFAFA] sm:text-5xl">
-        Rent dedicated GPUs by the hour for{" "}
-        <span className="text-[#10B981]">65% less</span>, earn nonstop x402
-        yield, and own fractional GPU shares on Avalanche.
+      {/* Centerpiece Display Headline */}
+      <h1 className="mx-auto mt-4 max-w-4xl text-4xl font-bold leading-[1.08] tracking-tight text-[#FAFAFA] sm:mt-5 sm:text-6xl lg:text-7xl">
+        AIRBNB OF GPU&apos;S
       </h1>
 
-      {/* Primary CTA Row */}
-      <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      {/* Solution Subtext Directly Below Headline */}
+      <p className="mx-auto mt-4 max-w-2xl text-sm font-medium leading-relaxed text-[#E4E4E7] sm:text-lg">
+        Rent dedicated GPUs by the hour for{" "}
+        <span className="text-[#10B981]">65% less</span>, or buy{" "}
+        <span className="font-mono tabular-nums">$5</span> GPU shares and earn
+        real cash on Avalanche.
+      </p>
+
+      {/* Mobile-First CTA Stack */}
+      <div className="mx-auto mt-6 flex w-full max-w-sm flex-col items-stretch justify-center gap-3 sm:mt-8 sm:max-w-none sm:flex-row sm:items-center">
         <Link
           href="/app"
-          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#E84142] px-7 text-sm font-medium text-white transition-colors hover:bg-[#D63334] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:w-auto"
+          className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#E84142] px-7 text-sm font-medium text-white transition-colors hover:bg-[#D63334] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:w-auto"
         >
           <span>Login Right Now</span>
-          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
         </Link>
 
         <a
           href="#how-it-works"
           onClick={handleScrollToDemo}
-          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl border border-[#27272A] bg-[#111114]/90 px-6 text-sm font-medium text-[#FAFAFA] backdrop-blur-[2px] transition-colors hover:border-[#3F3F46] hover:bg-[#18181B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:w-auto"
+          className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-[#27272A] bg-[#111114]/90 px-6 text-sm font-medium text-[#FAFAFA] backdrop-blur-[2px] transition-colors hover:border-[#3F3F46] hover:bg-[#18181B] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 sm:w-auto"
         >
           <span>See How It Works</span>
-          <ArrowDown className="h-4 w-4 text-[#A1A1AA]" aria-hidden="true" />
+          <ArrowDown
+            className="h-4 w-4 shrink-0 text-[#A1A1AA]"
+            aria-hidden="true"
+          />
         </a>
       </div>
     </section>

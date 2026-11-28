@@ -155,7 +155,7 @@ function buildMockResponseText(
     return `Completed via ${node.name} after ${failedOverFrom} timed out during a power cut. Your $0.002 USDC escrow on the primary node is auto-refunded when its 8-second timer expires, while this response settled cleanly on Avalanche Fuji.`;
   }
   if (lower.includes("avalanche") || lower.includes("fuji") || lower.includes("x402")) {
-    return `Compute402 pairs HTTP 402 micropayments with an 8-second Avalanche Fuji USDC escrow. Each $0.002 prompt locks funds atomically, verifies an EIP-712 DeliveryAck, and streams 70% to ${node.name}, 25% to GPU shareholders, and 5% to the protocol treasury.`;
+    return `SERAC pairs HTTP 402 micropayments with an 8-second Avalanche Fuji USDC escrow. Each $0.002 prompt locks funds atomically, verifies an EIP-712 DeliveryAck, and streams 70% to ${node.name}, 25% to GPU shareholders, and 5% to the protocol treasury.`;
   }
   if (lower.includes("gpu") || lower.includes("equity") || lower.includes("dividend")) {
     return `GPU micro-equities let anyone co-own idle Pakistani GPUs starting at $5 USDC. Every verified prompt on ${node.name} automatically streams 25% of revenue into shareholder dividends while keeping operator milestones and AVAX bonds accountable on-chain.`;

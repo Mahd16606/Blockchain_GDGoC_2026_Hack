@@ -25,16 +25,21 @@ export function TopNav() {
                   aria-hidden="true"
                 >
                   <path
-                    d="M8 1.75L13.75 12.25H2.25L8 1.75Z"
+                    d="M1.75 12.75L6.5 3L9.4 8.35L11.2 5.65L14.25 12.75H1.75Z"
                     stroke="currentColor"
-                    strokeWidth="1.6"
+                    strokeWidth="1.5"
                     strokeLinejoin="round"
                   />
-                  <circle cx="8" cy="9.5" r="1.4" fill="currentColor" />
+                  <path
+                    d="M6.5 3L7.85 12.75"
+                    stroke="currentColor"
+                    strokeWidth="1.2"
+                    strokeOpacity="0.65"
+                  />
                 </svg>
               </span>
-              <span className="text-sm font-semibold tracking-tight text-[#FAFAFA]">
-                Compute402
+              <span className="text-sm font-semibold tracking-wide text-[#FAFAFA]">
+                SERAC
               </span>
               <span className="rounded-md border border-[#27272A] bg-[#111114] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[#71717A]">
                 Fuji

@@ -17,9 +17,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Compute402 — Trustless x402 AI Compute & GPU Micro-Equities",
+  title: "SERAC — Airbnb of GPUs on Avalanche",
   description:
-    "Consumer-simple wallet for trustless HTTP 402 AI inference, 8-second USDC escrow protection, automatic failover, and GPU micro-equities on Avalanche.",
+    "SERAC — Airbnb of GPUs on Avalanche. Rent dedicated RTX GPUs by the hour, run trustless HTTP 402 AI inference, and earn live USDC dividends from fractional GPU shares.",
 };
 
 export default function RootLayout({

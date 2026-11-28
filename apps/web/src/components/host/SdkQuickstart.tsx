@@ -59,7 +59,7 @@ export function SdkQuickstart() {
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-mono text-sm font-semibold text-[#FAFAFA]">
-              @compute402/sdk
+              SERAC SDK
             </h2>
             <Badge variant="brand">Dual-Yield SDK</Badge>
           </div>
