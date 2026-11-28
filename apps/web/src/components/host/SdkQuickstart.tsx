@@ -54,7 +54,7 @@ export function SdkQuickstart() {
   };
 
   return (
-    <section className="flex flex-col justify-between gap-5 rounded-2xl border border-[#27272A] bg-[#111114] p-5 sm:p-6">
+    <section className="flex flex-col justify-between gap-5 rounded-2xl border border-[#27272A] bg-[#111114] p-4 sm:p-6">
       <div className="space-y-4">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -78,7 +78,7 @@ export function SdkQuickstart() {
             type="button"
             onClick={() => void handleCopyInstall()}
             aria-label="Copy install command"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-transparent text-[#A1A1AA] transition-colors hover:border-[#27272A] hover:bg-[#18181B] hover:text-[#FAFAFA] cursor-pointer"
+            className="inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-lg border border-transparent text-[#A1A1AA] transition-colors hover:border-[#27272A] hover:bg-[#18181B] hover:text-[#FAFAFA] cursor-pointer"
           >
             {copiedInstall ? (
               <Check className="h-3.5 w-3.5 text-[#10B981]" />
@@ -136,7 +136,7 @@ export function SdkQuickstart() {
             </button>
           </div>
 
-          <pre className="overflow-x-auto p-4 font-mono text-[12px] leading-relaxed text-[#E4E4E7]">
+          <pre className="max-w-full overflow-x-auto p-4 font-mono text-[12px] leading-relaxed text-[#E4E4E7]">
             <code>{activeSnippet}</code>
           </pre>
         </div>

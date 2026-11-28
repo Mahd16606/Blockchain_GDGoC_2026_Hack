@@ -17,11 +17,11 @@ export default function WorkspacePage() {
   const { activeTab } = useCompute402();
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#09090B] text-[#FAFAFA]">
+    <div className="flex min-h-screen w-full flex-col overflow-x-clip bg-[#09090B] text-[#FAFAFA]">
       <TopNav />
       <TelemetryBar />
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-4 sm:px-6 sm:py-5">
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-5 pb-10 sm:px-6 sm:py-6">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={activeTab}

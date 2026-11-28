@@ -84,7 +84,7 @@ export function GpuLeaseView() {
   }, [activeLease, terminateAndRefundLease]);
 
   return (
-    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+    <div className="space-y-6 pb-8 lg:grid lg:grid-cols-12 lg:items-start lg:gap-5 lg:space-y-0 lg:pb-0">
       {/* Left Pane (7 cols): Step 1 — Pick Your GPU */}
       <section aria-labelledby="pick-gpu-heading" className="space-y-3.5 lg:col-span-7">
         <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">

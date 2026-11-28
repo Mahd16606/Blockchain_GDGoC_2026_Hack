@@ -68,7 +68,7 @@ export function PromptStudio() {
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#27272A] bg-[#111114]">
       {/* Compact Top Bar */}
-      <div className="flex items-center justify-between gap-3 border-b border-[#27272A]/80 px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#27272A]/80 px-4 py-3.5 sm:px-5">
         <div
           className={cn(
             "inline-flex min-w-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium transition-colors duration-200",
@@ -91,16 +91,16 @@ export function PromptStudio() {
           </span>
         </div>
 
-        <span className="shrink-0 rounded-full border border-[#27272A] bg-[#09090B] px-2.5 py-1 font-mono text-[11px] text-[#A1A1AA] tabular">
-          $0.002 USDC / prompt
+        <span className="shrink-0 rounded-full border border-[#27272A] bg-[#09090B] px-2.5 py-1 font-mono text-[11px] text-[#A1A1AA] tabular-nums">
+          $0.002 / prompt
         </span>
       </div>
 
       {/* Message Canvas */}
-      <div className="flex-1 overflow-y-auto px-5 py-6">
+      <div className="flex-1 px-4 py-6 sm:px-5 lg:overflow-y-auto">
         {!hasConversation ? (
-          /* Pure Blank Empty State (Option B — No starter chips) */
-          <div className="flex h-full min-h-[260px] flex-col items-center justify-center text-center">
+          /* Pure Blank Empty State */
+          <div className="flex h-full min-h-[220px] flex-col items-center justify-center text-center">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[#27272A] bg-[#09090B] text-[#E84142]">
               <Shield className="h-5 w-5" />
             </div>
@@ -195,7 +195,7 @@ export function PromptStudio() {
             disabled={!input.trim() || loading.prompt}
             onClick={() => void handleSubmit()}
             aria-label="Send prompt"
-            className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#E84142] px-3.5 text-xs font-medium text-white transition-all duration-150 hover:bg-[#D63334] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#E84142] px-4 text-xs font-medium text-white transition-all duration-150 hover:bg-[#D63334] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 disabled:pointer-events-none disabled:opacity-40 cursor-pointer"
           >
             {loading.prompt ? (
               <Loader2 className="h-4 w-4 animate-spin" />

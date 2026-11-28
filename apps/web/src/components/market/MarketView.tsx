@@ -9,7 +9,7 @@ export function MarketView() {
   const { nodes } = useCompute402();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-8">
       {/* Top Phantom-Style Portfolio Hero Strip */}
       <PortfolioStrip />
 

@@ -20,11 +20,11 @@ export default function LandingPage() {
         {/* 1. Top Announcement Ribbon + Crisp Sticky Nav */}
         <LandingNav />
 
-        <main className="w-full flex-1 space-y-14 overflow-x-hidden pb-14 sm:space-y-20 sm:pb-20">
-          {/* 2. High-Impact Conversion Hero */}
+        <main className="w-full flex-1 overflow-x-hidden">
+          {/* 2. High-Impact Conversion Hero (Dedicated Mobile Screen 1) */}
           <LandingHero />
 
-          {/* 3. Signature StyleUI-Inspired Interactive Dual-Pane Sandbox */}
+          {/* 3. Signature Interactive Dual-Pane Sandbox */}
           <LiveSyncSandbox />
 
           {/* 4. Clean 6-Card Feature Grid */}
@@ -36,15 +36,15 @@ export default function LandingPage() {
           {/* 6. Clean 4-Item FAQ Accordion */}
           <LandingFaq />
 
-          {/* Closing Conversion Card */}
-          <section className="mx-auto w-full max-w-4xl px-4 sm:px-6">
-            <div className="rounded-2xl border border-[#27272A] bg-[#111114]/95 p-6 text-center backdrop-blur-[2px] sm:p-10">
+          {/* 7. Closing Conversion Band */}
+          <section className="flex min-h-[75svh] w-full flex-col justify-center border-t border-[#27272A]/60 px-4 py-14 sm:px-6 sm:py-20 md:min-h-0">
+            <div className="mx-auto w-full max-w-4xl rounded-2xl border border-[#27272A] bg-[#111114]/95 p-6 text-center backdrop-blur-[2px] sm:p-10">
               <h2 className="text-2xl font-semibold tracking-tight text-[#FAFAFA] sm:text-3xl">
                 Ready to try the Airbnb of GPUs?
               </h2>
-              <p className="mx-auto mt-2.5 max-w-xl text-sm leading-relaxed text-[#A1A1AA] sm:text-base">
-                Start an hourly lease, test load-shedding failover, or buy $5
-                GPU shares live on Avalanche Fuji.
+              <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#A1A1AA] sm:text-base">
+                Lease GPUs hourly, test power-cut failover, or buy $5 shares on
+                Fuji.
               </p>
               <div className="mx-auto mt-6 flex w-full max-w-sm justify-center sm:max-w-none">
                 <Link

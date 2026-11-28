@@ -49,13 +49,13 @@ export function TelemetryBar() {
   return (
     <TooltipProvider delayDuration={120}>
       <div className="border-b border-[#27272A]/60 bg-[#09090B]/95">
-        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-6 py-1.5 text-[11px]">
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 text-[11px] sm:px-6 sm:py-1.5">
           {/* Left: Fuji Demo Scale Transparency Pill */}
           <Tooltip>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#27272A] bg-[#111114] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer tabular-nums"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#27272A] bg-[#111114] px-2.5 py-1 font-mono text-[11px] font-medium text-[#A1A1AA] transition-colors hover:border-[#3F3F46] hover:text-[#FAFAFA] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer tabular-nums"
               >
                 <span
                   className={cn(
@@ -64,8 +64,13 @@ export function TelemetryBar() {
                   )}
                   aria-hidden="true"
                 />
-                <span>Fuji Demo Scale · 10s/epoch · 8s x402 TTL</span>
-                <Info className="h-3 w-3 text-[#71717A]" aria-hidden="true" />
+                <span className="truncate">
+                  <span className="sm:hidden">Fuji · 10s epoch · 8s TTL</span>
+                  <span className="hidden sm:inline">
+                    Fuji Demo Scale · 10s/epoch · 8s x402 TTL
+                  </span>
+                </span>
+                <Info className="h-3 w-3 shrink-0 text-[#71717A]" aria-hidden="true" />
               </button>
             </TooltipTrigger>
             <TooltipContent

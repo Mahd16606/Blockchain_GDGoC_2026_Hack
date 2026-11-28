@@ -279,7 +279,7 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
               size="md"
               loading={isBuyingThis}
               onClick={() => void buyShares(node.id, 5)}
-              className="h-10 w-full rounded-xl border-[#3F3F46] bg-[#18181B] text-[#FAFAFA] hover:bg-[#27272A]"
+              className="min-h-[44px] w-full rounded-xl border-[#3F3F46] bg-[#18181B] text-[#FAFAFA] hover:bg-[#27272A]"
             >
               <Plus className="h-4 w-4" />
               Buy Shares ($5)
@@ -297,7 +297,7 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
                 size="md"
                 loading={isSlashingThis}
                 onClick={() => void slashNode(node.id)}
-                className="h-10 w-full rounded-xl border-[#F43F5E] bg-[#F43F5E] font-medium text-white hover:border-[#E11D48] hover:bg-[#E11D48]"
+                className="min-h-[44px] w-full rounded-xl border-[#F43F5E] bg-[#F43F5E] font-medium text-white hover:border-[#E11D48] hover:bg-[#E11D48]"
               >
                 <Flame className="h-4 w-4" />
                 Slash {formatAvax(node.lockedBondAvax, 1)} Bond
@@ -325,13 +325,13 @@ export function NodeEquityCard({ node }: NodeEquityCardProps) {
                   size="md"
                   loading={isClawingBackThis}
                   onClick={() => void clawbackUnvested(node.id)}
-                  className="h-10 w-full rounded-xl border-[#F59E0B]/50 bg-[#F59E0B]/12 font-medium text-[#F59E0B] hover:border-[#F59E0B] hover:bg-[#F59E0B]/20"
+                  className="min-h-[44px] w-full rounded-xl border-[#F59E0B]/50 bg-[#F59E0B]/12 font-medium text-[#F59E0B] hover:border-[#F59E0B] hover:bg-[#F59E0B]/20"
                 >
                   <RotateCcw className="h-4 w-4" />
                   Clawback Unvested Capital
                 </Button>
               ) : (
-                <div className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl border border-[#27272A] bg-[#09090B] text-xs font-medium text-[#10B981]">
+                <div className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#27272A] bg-[#09090B] text-xs font-medium text-[#10B981]">
                   <CheckCircle2 className="h-4 w-4" />
                   <span>Unvested Funds Recovered</span>
                 </div>

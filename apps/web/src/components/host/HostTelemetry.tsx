@@ -51,7 +51,7 @@ export function HostTelemetry() {
   const unvestedPct = Math.max(0, 100 - vestedPct);
 
   return (
-    <section className="flex flex-col gap-5 rounded-2xl border border-[#27272A] bg-[#111114] p-5 sm:p-6">
+    <section className="flex flex-col gap-5 rounded-2xl border border-[#27272A] bg-[#111114] p-4 sm:p-6">
       {/* Header Row */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">

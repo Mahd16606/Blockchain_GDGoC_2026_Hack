@@ -63,7 +63,7 @@ export function WalletPopover() {
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="inline-flex items-center gap-2.5 rounded-full border border-[#27272A] bg-[#111114] px-3.5 py-1.5 text-xs transition-all duration-150 hover:border-[#3F3F46] hover:bg-[#18181B] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#27272A] bg-[#111114] px-3 py-1.5 text-xs transition-all duration-150 hover:border-[#3F3F46] hover:bg-[#18181B] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E84142]/70 cursor-pointer sm:gap-2.5 sm:px-3.5"
           aria-label="Open wallet details"
         >
           <span

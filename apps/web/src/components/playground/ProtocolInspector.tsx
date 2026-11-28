@@ -199,7 +199,7 @@ export function ProtocolInspector() {
       </div>
 
       {/* 4-Step Vertical Pipeline */}
-      <div className="flex-1 overflow-y-auto p-4">
+      <div className="flex-1 p-4 sm:p-5 lg:overflow-y-auto">
         <ol className="relative space-y-3">
           {/* Vertical Connector Line */}
           <span
@@ -342,7 +342,7 @@ export function ProtocolInspector() {
           <button
             type="button"
             onClick={() => setActiveTab("market")}
-            className="flex w-full items-center justify-between gap-2 text-xs font-medium text-[#10B981] transition-colors hover:text-[#34D399] cursor-pointer"
+            className="flex min-h-[44px] w-full items-center justify-between gap-2 text-xs font-medium text-[#10B981] transition-colors hover:text-[#34D399] cursor-pointer"
           >
             <span>Dividends ticked up → View GPU Market</span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0" />

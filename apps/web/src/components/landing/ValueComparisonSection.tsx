@@ -18,7 +18,7 @@ const PRICE_ROWS = [
     seracShort: "$0.002/prompt",
   },
   {
-    metric: "Minimum GPU Stake",
+    metric: "Min GPU Share",
     cloud: "Not available",
     serac: "$5 USDC (Live claims)",
     seracShort: "$5 USDC",
@@ -26,33 +26,33 @@ const PRICE_ROWS = [
 ];
 
 const USER_CHECKS = [
-  "Instant 1-click Demo or MetaMask / Core Wallet",
-  "Stop hourly lease & refund unused time anytime",
-  "Earn 70% renting out your idle overnight RTX laptop",
+  "1-click Demo or MetaMask / Core Wallet",
+  "Stop early and refund unused lease time",
+  "Keep 70% renting your idle RTX GPU",
 ];
 
 const AVALANCHE_STATS = [
   { value: "100%", label: "Fee Burn" },
   { value: "1.0+ AVAX", label: "Bond / GPU" },
-  { value: "2.37M+", label: "Local Freelancers" },
+  { value: "2.37M+", label: "Local Builders" },
 ];
 
 const AVALANCHE_CHECKS = [
   {
-    lead: "Nonstop AVAX Fee Burn:",
-    text: "Hourly escrows, x402 prompts, and dividend claims burn C-Chain AVAX gas permanently.",
+    lead: "100% Gas Burn:",
+    text: "Every lease, prompt, and claim burns C-Chain AVAX.",
   },
   {
-    lead: "Direct AVAX Bond Sink:",
-    text: "Every new GPU locks 1.0+ AVAX collateral, tying hardware supply directly to AVAX demand.",
+    lead: "1.0 AVAX Sink:",
+    text: "Every new GPU locks 1.0+ AVAX reliability collateral.",
   },
   {
-    lead: "Real-Yield RWA TVL:",
-    text: "Overnight GPU leases generate real USDC revenue for NodeRevenueToken holders—not empty inflation.",
+    lead: "Real RWA TVL:",
+    text: "Leases stream real USDC yield, never token inflation.",
   },
   {
-    lead: "Emerging-Market Onboarding:",
-    text: "Brings university CS labs, AI agents, and local builders straight onto Avalanche USDC rails.",
+    lead: "Emerging-Market Users:",
+    text: "Brings university labs and builders onto Avalanche USDC.",
   },
 ];
 
@@ -61,9 +61,9 @@ export function ValueComparisonSection() {
     <section
       id="value"
       aria-label="Users vs Avalanche value"
-      className="mx-auto w-full max-w-5xl scroll-mt-20 px-4 sm:px-6"
+      className="flex min-h-[85svh] w-full scroll-mt-16 flex-col justify-center border-t border-[#27272A]/60 px-4 py-14 sm:px-6 sm:py-20 md:min-h-0"
     >
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="mx-auto grid w-full max-w-5xl grid-cols-1 gap-6 lg:grid-cols-2">
         {/* Left Card — For Users & GPU Traders */}
         <article className="flex flex-col justify-between rounded-2xl border border-[#27272A] bg-[#111114]/95 p-5 backdrop-blur-[2px] sm:p-7">
           <div>
@@ -78,7 +78,7 @@ export function ValueComparisonSection() {
             {/* Mobile Stacked Price Comparison (< sm) */}
             <div className="mt-5 divide-y divide-[#27272A]/80 rounded-xl border border-[#27272A] bg-[#09090B] px-4 py-1 sm:hidden">
               {PRICE_ROWS.map((row) => (
-                <div key={row.metric} className="py-2.5">
+                <div key={row.metric} className="py-3">
                   <div className="text-xs font-semibold text-[#FAFAFA]">
                     {row.metric}
                   </div>

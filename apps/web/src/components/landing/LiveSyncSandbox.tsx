@@ -189,24 +189,25 @@ export function LiveSyncSandbox() {
     <section
       id="sandbox"
       aria-labelledby="sandbox-heading"
-      className="mx-auto w-full max-w-5xl scroll-mt-20 px-4 sm:px-6"
+      className="flex min-h-[85svh] w-full scroll-mt-16 flex-col justify-center border-t border-[#27272A]/60 px-4 py-14 sm:px-6 sm:py-20 md:min-h-0"
     >
-      {/* Section Header */}
-      <div className="mx-auto max-w-2xl text-center">
-        <span className="font-mono text-xs font-semibold uppercase tracking-widest text-[#E84142]">
-          INTERACTIVE SANDBOX
-        </span>
-        <h2
-          id="sandbox-heading"
-          className="mt-2 text-2xl font-semibold tracking-tight text-[#FAFAFA] sm:text-4xl"
-        >
-          Try SERAC in real time.
-        </h2>
-        <p className="mt-2.5 text-sm leading-relaxed text-[#A1A1AA] sm:text-base">
-          Click GPUs, adjust lease hours, or cut power—watch Avalanche escrow
-          and revenue splits update live.
-        </p>
-      </div>
+      <div className="mx-auto w-full max-w-5xl">
+        {/* Section Header */}
+        <div className="mx-auto max-w-2xl text-center">
+          <span className="font-mono text-xs font-semibold uppercase tracking-widest text-[#E84142]">
+            INTERACTIVE SANDBOX
+          </span>
+          <h2
+            id="sandbox-heading"
+            className="mt-2 text-2xl font-semibold tracking-tight text-[#FAFAFA] sm:text-4xl"
+          >
+            Try SERAC in real time.
+          </h2>
+          <p className="mt-2.5 text-sm leading-relaxed text-[#A1A1AA] sm:text-base">
+            Pick a GPU, set hours, or cut power—watch Avalanche escrow update
+            live.
+          </p>
+        </div>
 
       {/* 3 Centered Pill Tabs */}
       <div className="mt-6 flex justify-center">
@@ -395,7 +396,7 @@ export function LiveSyncSandbox() {
                         <span>Cut Power (Load-Shedding)</span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-[#A1A1AA]">
-                        Simulate hostel electricity outage mid-request
+                        Simulate a power cut mid-prompt
                       </p>
                     </div>
 
@@ -435,8 +436,8 @@ export function LiveSyncSandbox() {
                   {promptPhase === "idle" && (
                     <p className="text-[#A1A1AA]">
                       {powerCut
-                        ? "Power cut active. Tap Run $0.002 Prompt to watch instant reroute + 100% escrow refund."
-                        : "Node healthy. Tap Run $0.002 Prompt for normal 0.8s Fuji settlement—or toggle Cut Power first."}
+                        ? "Power cut armed. Run a prompt to see instant failover + refund."
+                        : "Node online. Run a $0.002 prompt or flip Cut Power first."}
                     </p>
                   )}
                   {promptPhase === "settled_ok" && (
@@ -866,6 +867,7 @@ export function LiveSyncSandbox() {
             </Link>
           </div>
         </div>
+      </div>
       </div>
     </section>
   );

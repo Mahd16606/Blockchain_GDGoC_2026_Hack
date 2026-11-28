@@ -6,7 +6,7 @@ import { SdkQuickstart } from "@/components/host/SdkQuickstart";
 
 export function HostView() {
   return (
-    <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+    <div className="space-y-6 pb-8 lg:grid lg:grid-cols-12 lg:items-start lg:gap-5 lg:space-y-0 lg:pb-0">
       {/* Left Pane (~60%): Live Host Telemetry & GPU Fleet */}
       <div className="lg:col-span-7">
         <HostTelemetry />
