@@ -1,37 +1,36 @@
-export type {
-  Address,
-  Hex,
-  EscrowStatus,
-  EscrowSession,
-  DeliveryAck,
-  NodeHealth,
-  TraceEvent
-} from "@compute402/types";
+import type { Address, Hex } from "viem";
+
+export type { Address, Hex };
+
+export type EscrowStatus = "NONE" | "LOCKED" | "CAPTURED" | "REFUNDED" | "SLASHED";
 
 export interface X402Challenge {
   protocol: "x402-compute402-v1";
-  chainId: 43113;
-  routerAddress: `0x${string}`;
-  usdcAddress: `0x${string}`;
+  chainId: number;
+  routerAddress: Address;
+  usdcAddress: Address;
   nodeId: number;
   amountUsdc: string;
-  escrowTtlSeconds: 30;
-  payToNode: `0x${string}`;
+  escrowTtlSeconds: number;
+  payToNode: Address;
   nonce: string;
 }
 
 export interface EscrowReceipt {
-  requestId: bigint;
-  payer: `0x${string}`;
-  txHash: `0x${string}`;
+  requestId: Hex;
+  nodeId: number;
+  payer: Address;
+  txHash: Hex;
   amountUsdc: bigint;
+  expiresAt?: number;
 }
 
 export interface DeliveryAckTypedData {
-  routerAddress: `0x${string}`;
-  chainId: 43113;
-  requestId: bigint;
-  responseHash: `0x${string}`;
+  routerAddress: Address;
+  chainId: number;
+  requestId: Hex;
+  responseHash: Hex;
+  nodeId: bigint | number;
 }
 
 export interface NodeEndpointConfig {
@@ -43,13 +42,13 @@ export interface NodeEndpointConfig {
 }
 
 export interface InferenceResult {
-  requestId: bigint;
+  requestId: Hex;
   nodeId: number;
   nodeName: string;
   response: string;
-  responseHash: `0x${string}`;
+  responseHash: Hex;
   latencyMs: number;
-  txHash?: `0x${string}`;
+  txHash?: Hex;
   trace: ProtocolTraceEvent[];
 }
 
@@ -66,10 +65,12 @@ export interface ProtocolTraceEvent {
     | "STEP_PAYMENT_CAPTURED"
     | "STEP_ESCROW_REFUNDED"
     | "STEP_NODE_SLASHED";
+  event?: "EscrowLocked" | "PaymentCaptured" | "EscrowRefunded" | "NodeSlashed";
   nodeId?: number;
-  txHash?: `0x${string}`;
-  requestId?: string;
+  txHash?: Hex;
+  requestId?: Hex | string;
   latencyMs?: number;
   detail: string;
   snowtraceUrl?: string;
 }
+

@@ -7,7 +7,7 @@ import { ProtocolInspector } from "@/components/playground/ProtocolInspector";
 
 export function PlaygroundView() {
   return (
-    <div className="grid min-h-[540px] grid-cols-1 gap-5 lg:h-[calc(100vh-9.5rem)] lg:grid-cols-12">
+    <div className="grid min-h-[540px] grid-cols-1 gap-5 lg:h-[calc(100vh-11.5rem)] lg:grid-cols-12">
       {/* Left Pane (~60%): Minimal Prompt Studio */}
       <div className="flex min-h-0 flex-col lg:col-span-7">
         <PromptStudio />

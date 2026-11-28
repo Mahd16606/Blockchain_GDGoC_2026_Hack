@@ -251,6 +251,8 @@ class LiveCompute402Adapter implements ICompute402Adapter {
     let totalEquityUsdc = 0;
     let claimableDividendsUsdc = 0;
     let protocolTreasuryUsdc = 0;
+    let protocolRevenueUsdc = 0;
+    let protocolRevenueAvax = 0;
     let completedTxSum = 0;
 
     // 1. Read on-chain registered nodes from NodeRegistryAndVault if configured
@@ -273,6 +275,8 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             })
             .catch(() => null));
 
+        const deployerMintWallet = "0xbc86d78ad3c807cb9bfc1ae6212164937c8fba09";
+        let rawTreasuryUsdcBal: number | null = null;
         if (treasuryAddr && treasuryAddr !== ZERO_ADDRESS) {
           const treasuryBal = await publicClient
             .readContract({
@@ -282,8 +286,14 @@ class LiveCompute402Adapter implements ICompute402Adapter {
               args: [treasuryAddr],
             })
             .catch(() => ZERO);
-          protocolTreasuryUsdc = Number(formatUnits(treasuryBal, 6));
+          // Only treat raw balanceOf(treasury) as pure fee balance when treasury is distinct from the deployer mint wallet
+          if (treasuryAddr.toLowerCase() !== deployerMintWallet) {
+            rawTreasuryUsdcBal = Number(formatUnits(treasuryBal, 6));
+          }
         }
+
+        let computedFeeUsdc = 0;
+        let computedSlashFeeAvax = 0;
 
         for (let numericId = 1; numericId <= count; numericId += 1) {
           const [nodeInfo, vestedRaw] = await Promise.all([
@@ -304,6 +314,24 @@ class LiveCompute402Adapter implements ICompute402Adapter {
           ]);
 
           if (nodeInfo.host === ZERO_ADDRESS) continue;
+
+          // 5% protocol clearing fee on cumulative node inference revenue
+          const inferenceFeeBig =
+            (nodeInfo.totalProtocolRevenue * BigInt(500)) / BigInt(10000);
+          // 2% protocol IPO fee on GPU shares sold
+          const grossIpoBig =
+            (nodeInfo.sharesSold * nodeInfo.sharePriceUsdc) / SHARE_UNIT;
+          const ipoFeeBig = (grossIpoBig * BigInt(200)) / BigInt(10000);
+          computedFeeUsdc += Number(
+            formatUnits(inferenceFeeBig + ipoFeeBig, 6)
+          );
+
+          // 10% protocol treasury share of the 50% slashed AVAX bond (remaining avaxBond == slashed 50%)
+          if (nodeInfo.isSlashed && nodeInfo.avaxBond > ZERO) {
+            const slashTreasuryWei =
+              (nodeInfo.avaxBond * BigInt(1000)) / BigInt(10000);
+            computedSlashFeeAvax += Number(formatEther(slashTreasuryWei));
+          }
 
           const uiId = numericIdToUiId(numericId);
           this.revenueTokens.set(uiId, nodeInfo.revenueToken);
@@ -410,6 +438,15 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             }
           }
         }
+
+        protocolRevenueUsdc = round(
+          rawTreasuryUsdcBal !== null
+            ? Math.max(rawTreasuryUsdcBal, computedFeeUsdc)
+            : computedFeeUsdc,
+          6
+        );
+        protocolTreasuryUsdc = protocolRevenueUsdc;
+        protocolRevenueAvax = round(computedSlashFeeAvax, 4);
       } catch {
         // Fallback to backend telemetry below if RPC read fails
       }
@@ -488,7 +525,9 @@ class LiveCompute402Adapter implements ICompute402Adapter {
 
     const stats: ProtocolStats = {
       totalFujiTxs: Math.max(this.txCounter, completedTxSum),
-      protocolTreasuryUsdc: round(protocolTreasuryUsdc, 4),
+      protocolTreasuryUsdc: round(protocolTreasuryUsdc, 6),
+      protocolRevenueUsdc: round(protocolRevenueUsdc, 6),
+      protocolRevenueAvax: round(protocolRevenueAvax, 4),
       activeNodes,
       avgSettlementMs: 840,
     };
@@ -690,10 +729,18 @@ class LiveCompute402Adapter implements ICompute402Adapter {
             }
 
             try {
-              await fetch(
+              const res = await fetch(
                 `/api/compute402/escrows/${encodeURIComponent(failedRequestId)}/refund`,
                 { method: "POST" }
               );
+              if (!refundTxHash && res.ok) {
+                const refundBody = (await res.json().catch(() => ({}))) as {
+                  txHash?: Hex;
+                };
+                if (refundBody.txHash && isHex(refundBody.txHash)) {
+                  refundTxHash = refundBody.txHash;
+                }
+              }
             } catch {
               // Ignore if already refunded by backend timer
             }
@@ -843,8 +890,14 @@ class LiveCompute402Adapter implements ICompute402Adapter {
   async triggerSimulatedFailure(nodeId: string): Promise<Compute402Snapshot> {
     try {
       const numericId = uiIdToNumericId(nodeId);
+      const bytes = new Uint8Array(32);
+      if (typeof globalThis.crypto?.getRandomValues === "function") {
+        globalThis.crypto.getRandomValues(bytes);
+      }
+      bytes[0] = numericId;
+      const simBytes32 = `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")}`;
       await fetch(
-        `/api/compute402/escrows/sim-${numericId}-${Date.now()}/refund`,
+        `/api/compute402/escrows/${simBytes32}/refund`,
         { method: "POST" }
       ).catch(() => null);
       return await this.getInitialSnapshot();

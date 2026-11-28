@@ -9,6 +9,9 @@ import {
   Landmark,
   Monitor,
   ShieldCheck,
+  Sparkles,
+  Wallet,
+  Zap,
 } from "lucide-react";
 
 const MARKET_STATS = [
@@ -104,24 +107,48 @@ const REAL_WORLD_APPS = [
   },
 ];
 
+const ONBOARDING_STEPS = [
+  {
+    icon: Zap,
+    stage: "Today · Live Fuji Demo",
+    title: "1-Click Demo Session Wallet",
+    detail:
+      "Judges & students run real Fuji x402 transactions immediately with zero wallet popups or seed phrases (or connect MetaMask / Core).",
+  },
+  {
+    icon: Sparkles,
+    stage: "Gasless Settlement",
+    title: "EIP-3009 USDC + EIP-712 Ack",
+    detail:
+      "Users sign off-chain USDC ReceiveWithAuthorization & DeliveryAck payloads—zero native AVAX gas required from end users.",
+  },
+  {
+    icon: Wallet,
+    stage: "Mainnet Consumer Ramp",
+    title: "Google Smart Wallet + PKR Ramp",
+    detail:
+      "Embedded Google Social Smart Wallet paired with a PVARA-licensed PKR on/off-ramp unlocks non-crypto students & freelancers.",
+  },
+];
+
 const GRANT_MILESTONES = [
   {
-    phase: "Month 1",
-    budget: "$3.5K",
-    detail:
-      "Smart contract security audit & Avalanche C-Chain mainnet launch.",
-  },
-  {
-    phase: "Month 2",
-    budget: "$3.5K",
-    detail:
-      "Onboard 25+ verified RTX GPU nodes across GIKI, FAST, NUST & LUMS.",
-  },
-  {
-    phase: "Month 3",
+    phase: "Days 1–15 · Audit & Launch",
     budget: "$3.0K",
     detail:
-      "@compute402/sdk v1 release, mobile wallet onboarding & liquidity growth.",
+      "Smart contract audit, C-Chain mainnet deployment (1-arg Circle USDC swap), and embedded Google Social Smart Wallet + EIP-3009 gasless relay.",
+  },
+  {
+    phase: "Days 16–40 · 4,000+ Wallets",
+    budget: "$4.0K",
+    detail:
+      "$1 USDC student inference credits across GIKI, NUST, FAST & LUMS = 4,000+ active Avalanche wallets & 2,000,000+ settled C-Chain prompts.",
+  },
+  {
+    phase: "Days 41–60 · 100 Campus GPUs",
+    budget: "$3.0K",
+    detail:
+      "$30 host onboarding & uptime bounties to bootstrap 100 bonded campus & cybercafe RTX nodes locking 100+ AVAX on-chain.",
   },
 ];
 
@@ -250,12 +277,12 @@ export function JudgesView() {
             </div>
           </div>
 
-          <div className="mt-5 rounded-xl border border-[#27272A] bg-[#18181B]/70 px-4 py-3 font-mono text-xs leading-relaxed text-[#A1A1AA] tabular">
+          <div className="mt-5 rounded-xl border border-[#27272A] bg-[#18181B]/70 px-4 py-3 font-mono text-xs leading-relaxed text-[#A1A1AA] tabular-nums">
             <span className="font-medium text-[#10B981]">
-              100,000 daily prompts
+              3 Treasury Fee Streams:
             </span>{" "}
-            = $200/day volume • $3,650/yr treasury at just 10 campus nodes,
-            scaling linearly across universities.
+            5% inference clearing · 2% GPU share IPO · 10% bond slash —
+            100k daily prompts = $200/day volume &amp; $3,650+/yr clearing fees.
           </div>
         </div>
 
@@ -294,17 +321,59 @@ export function JudgesView() {
         </div>
       </section>
 
-      {/* Block D: Scope & $10,000 Mainnet Grant Plan */}
+      {/* Block D: Zero-Crypto Consumer Onboarding Path */}
+      <section aria-labelledby="judges-onboarding-heading">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2
+            id="judges-onboarding-heading"
+            className="font-mono text-xs font-medium uppercase tracking-wider text-[#71717A]"
+          >
+            Non-Crypto Onboarding Path
+          </h2>
+          <span className="font-mono text-[11px] text-[#71717A] tabular-nums">
+            Zero Seed Phrases · Gasless USDC · Local PKR Rails
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {ONBOARDING_STEPS.map((step) => {
+            const Icon = step.icon;
+            return (
+              <div
+                key={step.title}
+                className="rounded-2xl border border-[#27272A] bg-[#111114] p-5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#27272A] bg-[#18181B] text-[#E84142]">
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <span className="font-mono text-[11px] font-medium text-[#A1A1AA] tabular-nums">
+                    {step.stage}
+                  </span>
+                </div>
+                <h3 className="mt-3 text-sm font-semibold tracking-tight text-[#FAFAFA]">
+                  {step.title}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#A1A1AA]">
+                  {step.detail}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Block E: Scope & $10,000 60-Day Mainnet Rollout */}
       <section aria-labelledby="judges-grant-heading">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2
             id="judges-grant-heading"
             className="font-mono text-xs font-medium uppercase tracking-wider text-[#71717A]"
           >
-            Scope & $10,000 Mainnet Grant Plan
+            Scope &amp; $10,000 Mainnet Rollout
           </h2>
-          <span className="rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#10B981] tabular">
-            90-Day C-Chain Rollout
+          <span className="rounded-full border border-[#10B981]/30 bg-[#10B981]/10 px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#10B981] tabular-nums">
+            60-Day C-Chain Mainnet Plan
           </span>
         </div>
 
@@ -318,7 +387,7 @@ export function JudgesView() {
                 <span className="text-sm font-semibold text-[#FAFAFA]">
                   {milestone.phase}
                 </span>
-                <span className="rounded-lg border border-[#27272A] bg-[#18181B] px-2.5 py-1 font-mono text-xs font-semibold text-[#10B981] tabular">
+                <span className="rounded-lg border border-[#27272A] bg-[#18181B] px-2.5 py-1 font-mono text-xs font-semibold text-[#10B981] tabular-nums">
                   {milestone.budget}
                 </span>
               </div>

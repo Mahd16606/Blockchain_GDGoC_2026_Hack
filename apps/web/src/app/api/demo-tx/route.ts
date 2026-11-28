@@ -216,11 +216,11 @@ export async function POST(request: Request) {
 
       const maxSharesWei = BigInt(Math.max(1, Math.round(body.maxShares))) * SHARE_UNIT;
       const sharePriceAtomic = parseUnits(
-        Math.max(1, body.sharePriceUsdc).toFixed(6),
+        Math.max(0.001, body.sharePriceUsdc).toFixed(6),
         6
       );
       const targetRevenueAtomic = parseUnits(
-        Math.max(1, body.targetRevenueUsdc).toFixed(6),
+        Math.max(0.001, body.targetRevenueUsdc).toFixed(6),
         6
       );
 

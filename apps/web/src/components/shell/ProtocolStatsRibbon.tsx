@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useCompute402 } from "@/context/Compute402Context";
-import { formatUsdc } from "@/lib/format";
+import { formatAvax, formatUsdc } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function useIncrementPulse(value: number, durationMs = 500): boolean {
@@ -32,8 +32,11 @@ function useIncrementPulse(value: number, durationMs = 500): boolean {
 export function ProtocolStatsRibbon() {
   const { nodes, stats } = useCompute402();
 
+  const protocolUsdc = stats.protocolRevenueUsdc ?? stats.protocolTreasuryUsdc;
+  const protocolAvax = stats.protocolRevenueAvax ?? 0;
+
   const txPulsing = useIncrementPulse(stats.totalFujiTxs, 500);
-  const treasuryPulsing = useIncrementPulse(stats.protocolTreasuryUsdc, 500);
+  const treasuryPulsing = useIncrementPulse(protocolUsdc + protocolAvax, 500);
 
   const totalNodes = nodes.length;
   const healthyNodes = nodes.filter(
@@ -84,17 +87,21 @@ export function ProtocolStatsRibbon() {
             </span>
           </div>
 
-          <div className="inline-flex items-center gap-1.5">
-            <span>5% Treasury:</span>
+          <div
+            className="inline-flex items-center gap-1.5"
+            title="5% inference clearing · 2% GPU IPO · 10% bond slash"
+          >
+            <span>Protocol Fees:</span>
             <span
               className={cn(
-                "rounded px-1 font-mono font-medium transition-colors duration-300 tabular",
+                "rounded px-1 font-mono font-medium transition-colors duration-300 tabular-nums",
                 treasuryPulsing
                   ? "bg-[#10B981]/15 text-[#10B981]"
                   : "text-[#FAFAFA]"
               )}
             >
-              {formatUsdc(stats.protocolTreasuryUsdc, 4)}
+              {formatUsdc(protocolUsdc, 4)}
+              {protocolAvax > 0 ? ` · +${formatAvax(protocolAvax, 3)}` : ""}
             </span>
           </div>
 

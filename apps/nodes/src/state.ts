@@ -1,5 +1,5 @@
-import { keccak256, toBytes, type Hex } from "viem";
-import type { ProtocolTraceEvent } from "@compute402/sdk";
+import { keccak256, toBytes, type Address, type Hex } from "viem";
+import { FUJI_DEPLOYMENTS, type ProtocolTraceEvent } from "@compute402/sdk";
 
 export interface NodeTelemetry {
   nodeId: 1 | 2;
@@ -7,6 +7,7 @@ export interface NodeTelemetry {
   gpu: string;
   location: string;
   priceUsdc: string;
+  revenueToken: Address;
   killed: boolean;
   consecutiveFailures: number;
   slashed: boolean;
@@ -16,9 +17,9 @@ export interface NodeTelemetry {
 }
 
 export interface ActiveEscrow {
-  requestId: bigint;
+  requestId: Hex;
   nodeId: number;
-  payer: `0x${string}`;
+  payer: Address;
   amountUsdc: bigint;
   status: "LOCKED" | "CAPTURED" | "REFUNDED" | "SLASHED";
   lockTxHash: Hex;
@@ -33,6 +34,7 @@ export const nodes: NodeTelemetry[] = [
     gpu: "NVIDIA RTX 4060 8GB",
     location: "Topi, KPK",
     priceUsdc: "2000",
+    revenueToken: FUJI_DEPLOYMENTS.nodeARevenueToken,
     killed: false,
     consecutiveFailures: 0,
     slashed: false,
@@ -46,6 +48,7 @@ export const nodes: NodeTelemetry[] = [
     gpu: "NVIDIA RTX 4090 24GB",
     location: "Islamabad, PK",
     priceUsdc: "2000",
+    revenueToken: FUJI_DEPLOYMENTS.nodeBRevenueToken,
     killed: false,
     consecutiveFailures: 0,
     slashed: false,
@@ -55,7 +58,7 @@ export const nodes: NodeTelemetry[] = [
   }
 ];
 
-export const escrows = new Map<string, ActiveEscrow>();
+export const escrows = new Map<Hex, ActiveEscrow>();
 export const traceBuffer: ProtocolTraceEvent[] = [];
 export const startedAt = Date.now();
 
@@ -67,3 +70,4 @@ export function recordTrace(event: ProtocolTraceEvent): void {
   traceBuffer.push(event);
   if (traceBuffer.length > 200) traceBuffer.shift();
 }
+

@@ -108,6 +108,8 @@ export function createInitialMockSnapshot(): Compute402Snapshot {
   const stats: ProtocolStats = {
     totalFujiTxs: 142,
     protocolTreasuryUsdc: 12.84,
+    protocolRevenueUsdc: 12.84,
+    protocolRevenueAvax: 0.05,
     activeNodes: 3,
     avgSettlementMs: 840,
   };
@@ -341,8 +343,10 @@ class MockCompute402Adapter implements ICompute402Adapter {
       this.state.stats.totalFujiTxs += 1;
       this.state.stats.protocolTreasuryUsdc = round(
         this.state.stats.protocolTreasuryUsdc + treasuryCut,
-        4
+        6
       );
+      this.state.stats.protocolRevenueUsdc =
+        this.state.stats.protocolTreasuryUsdc;
       const dividendTickUsdc = this.bumpUserDividends(
         primaryNode.id,
         shareholderCut
@@ -576,8 +580,10 @@ class MockCompute402Adapter implements ICompute402Adapter {
     this.state.stats.totalFujiTxs += 1;
     this.state.stats.protocolTreasuryUsdc = round(
       this.state.stats.protocolTreasuryUsdc + treasuryCut,
-      4
+      6
     );
+    this.state.stats.protocolRevenueUsdc =
+      this.state.stats.protocolTreasuryUsdc;
     const dividendTickUsdc = this.bumpUserDividends(
       backupNode.id,
       shareholderCut
@@ -696,14 +702,24 @@ class MockCompute402Adapter implements ICompute402Adapter {
       4
     );
 
+    const ipoFeeUsdc = round(amountUsdc * 0.02, 6);
+    const netEquityUsdc = round(amountUsdc - ipoFeeUsdc, 4);
+
     const existing = this.state.wallet.positions[nodeId] ?? {
       shares: 0,
       equityUsdc: 0,
       claimableUsdc: 0,
     };
     existing.shares = round(existing.shares + amountUsdc, 4);
-    existing.equityUsdc = round(existing.equityUsdc + amountUsdc, 4);
+    existing.equityUsdc = round(existing.equityUsdc + netEquityUsdc, 4);
     this.state.wallet.positions[nodeId] = existing;
+
+    this.state.stats.protocolTreasuryUsdc = round(
+      this.state.stats.protocolTreasuryUsdc + ipoFeeUsdc,
+      6
+    );
+    this.state.stats.protocolRevenueUsdc =
+      this.state.stats.protocolTreasuryUsdc;
 
     this.recomputeWalletTotals();
     this.state.stats.totalFujiTxs += 1;
@@ -782,15 +798,22 @@ class MockCompute402Adapter implements ICompute402Adapter {
       );
     }
 
-    const slashedAvax = node.lockedBondAvax;
-    node.slashedBondAvax = slashedAvax;
-    node.lockedBondAvax = 0;
+    const totalSlashedAvax = round(node.lockedBondAvax * 0.5, 4);
+    const shareholderAvax = round(totalSlashedAvax * 0.9, 4);
+    const treasurySlashAvax = round(totalSlashedAvax - shareholderAvax, 4);
+
+    node.slashedBondAvax = shareholderAvax;
+    node.lockedBondAvax = round(node.lockedBondAvax - totalSlashedAvax, 4);
     node.status = "slashed";
     node.isKilled = true;
 
-    // Distribute slashed bond back to shareholder pool (reflected in user AVAX balance)
+    // 90% of slashed bond routed to shareholders; 10% routed to protocol treasury
     this.state.wallet.avaxBalance = round(
-      this.state.wallet.avaxBalance + slashedAvax,
+      this.state.wallet.avaxBalance + shareholderAvax,
+      4
+    );
+    this.state.stats.protocolRevenueAvax = round(
+      this.state.stats.protocolRevenueAvax + treasurySlashAvax,
       4
     );
     this.recomputeActiveNodes();
@@ -799,8 +822,8 @@ class MockCompute402Adapter implements ICompute402Adapter {
     const txHash = generateMockTxHash();
     return {
       txHash,
-      slashedAvax,
-      summary: `Slashed ${slashedAvax.toFixed(2)} AVAX bond to shareholders`,
+      slashedAvax: shareholderAvax,
+      summary: `Slashed ${totalSlashedAvax.toFixed(2)} AVAX bond (90% shareholders · 10% treasury)`,
       snapshot: this.getSnapshot(),
     };
   }

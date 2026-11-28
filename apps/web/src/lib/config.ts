@@ -3,7 +3,17 @@ import { isAddress, type Address } from "viem";
 const DEFAULT_FUJI_RPC = "https://api.avax-test.network/ext/bc/C/rpc";
 const DEFAULT_EXPLORER = "https://testnet.snowtrace.io";
 const DEFAULT_FUJI_USDC =
-  "0x5425890298aed601595a70AB815c96711a31Bc65" as Address;
+  "0x0DC21BC674aF456411D98d01E79Ed98e7eaDFbe6" as Address;
+const DEFAULT_FUJI_ROUTER =
+  "0xF5b978164b719d8CffDaEbE480359A08b3E0d83B" as Address;
+const DEFAULT_FUJI_REGISTRY =
+  "0x56FE6B5f3646Dd3b6880291aD3F897d3Bc26cED9" as Address;
+const DEFAULT_FUJI_TREASURY =
+  "0xBC86D78aD3c807cb9bfC1Ae6212164937c8FBa09" as Address;
+const DEFAULT_NODE_A_TOKEN =
+  "0x5B6C947cBd0196DFdc55FdC32e1DbED143d5F373" as Address;
+const DEFAULT_NODE_B_TOKEN =
+  "0x8c8d54b14E1D454a2260DD68ce29230fDb948C33" as Address;
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 function parseAddress(value: string | undefined): Address | null {
@@ -25,9 +35,20 @@ export const fujiConfig = {
   ).replace(/\/+$/, ""),
   usdcAddress:
     parseAddress(process.env.NEXT_PUBLIC_USDC_ADDRESS) ?? DEFAULT_FUJI_USDC,
-  routerAddress: parseAddress(process.env.NEXT_PUBLIC_ROUTER_ADDRESS),
-  registryAddress: parseAddress(process.env.NEXT_PUBLIC_REGISTRY_ADDRESS),
-  treasuryAddress: parseAddress(process.env.NEXT_PUBLIC_TREASURY_ADDRESS),
+  routerAddress:
+    parseAddress(process.env.NEXT_PUBLIC_ROUTER_ADDRESS) ?? DEFAULT_FUJI_ROUTER,
+  registryAddress:
+    parseAddress(process.env.NEXT_PUBLIC_REGISTRY_ADDRESS) ??
+    DEFAULT_FUJI_REGISTRY,
+  treasuryAddress:
+    parseAddress(process.env.NEXT_PUBLIC_TREASURY_ADDRESS) ??
+    DEFAULT_FUJI_TREASURY,
+  nodeARevenueToken:
+    parseAddress(process.env.NEXT_PUBLIC_NODE_A_TOKEN_ADDRESS) ??
+    DEFAULT_NODE_A_TOKEN,
+  nodeBRevenueToken:
+    parseAddress(process.env.NEXT_PUBLIC_NODE_B_TOKEN_ADDRESS) ??
+    DEFAULT_NODE_B_TOKEN,
 } as const;
 
 export function getServerNodesApiOrigin(): string {

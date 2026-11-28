@@ -1,18 +1,32 @@
 import { Router, type Request, type Response } from "express";
-import { createCompute402Middleware, computePayloadHash, verifyDeliveryAck, Compute402Client } from "@compute402/sdk";
-import { createWalletClient, http, keccak256, toBytes } from "viem";
+import {
+  Compute402Client,
+  Compute402RouterAbi,
+  FUJI_DEPLOYMENTS,
+  NodeRegistryAndVaultAbi,
+  captureCompute402Payment,
+  computePayloadHash,
+  createCompute402Middleware,
+  type Address,
+  type Hex,
+  type ProtocolTraceEvent
+} from "@compute402/sdk";
+import { createPublicClient, createWalletClient, http, isHex, keccak256, toBytes } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { avalancheFuji } from "viem/chains";
 import { config } from "./config.js";
 import { escrows, getNode, nodes, startedAt } from "./state.js";
 import { broadcastTrace, traceStream } from "./sse.js";
 import { runInference } from "./llm.js";
-import { Compute402RouterAbi } from "@compute402/sdk";
-import type { Hex, ProtocolTraceEvent } from "@compute402/sdk";
 
 export const router: ReturnType<typeof Router> = Router();
 
-function trace(step: ProtocolTraceEvent["step"], nodeId: number | undefined, detail: string, extra: Partial<ProtocolTraceEvent> = {}): ProtocolTraceEvent {
+function trace(
+  step: ProtocolTraceEvent["step"],
+  nodeId: number | undefined,
+  detail: string,
+  extra: Partial<ProtocolTraceEvent> = {}
+): ProtocolTraceEvent {
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
     timestamp: Date.now(),
@@ -23,12 +37,33 @@ function trace(step: ProtocolTraceEvent["step"], nodeId: number | undefined, det
   };
 }
 
+function isBytes32Hex(value: string | undefined): value is Hex {
+  return Boolean(value && isHex(value) && value.length === 66);
+}
+
+function snowtraceTxUrl(txHash: Hex): string {
+  return `${FUJI_DEPLOYMENTS.snowtraceBaseUrl}/tx/${txHash}`;
+}
+
 router.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     uptimeSeconds: Math.floor((Date.now() - startedAt) / 1000),
-    chainId: 43113,
-    nodes: nodes.map((node) => ({ nodeId: node.nodeId, name: node.name, killed: node.killed, slashed: node.slashed }))
+    chainId: config.chainId,
+    simulationMode: config.simulationMode,
+    escrowTtlSeconds: config.escrowTtlSeconds,
+    contracts: {
+      router: config.routerAddress,
+      registry: config.registryAddress,
+      usdc: config.usdcAddress
+    },
+    nodes: nodes.map((node) => ({
+      nodeId: node.nodeId,
+      name: node.name,
+      killed: node.killed,
+      slashed: node.slashed,
+      consecutiveFailures: node.consecutiveFailures
+    }))
   });
 });
 
@@ -45,22 +80,30 @@ router.post("/api/nodes/:nodeId/kill-switch", (req, res) => {
   if (typeof req.body.killed !== "boolean") return res.status(400).json({ error: "killed must be a boolean" });
   node.killed = req.body.killed;
   node.uptimePercent = node.killed ? 0 : 99.9;
-  broadcastTrace(trace("STEP_NODE_KILLED_FAILOVER", nodeId, node.killed ? "Node kill-switch enabled" : "Node kill-switch disabled"));
+  broadcastTrace(
+    trace(
+      "STEP_NODE_KILLED_FAILOVER",
+      nodeId,
+      node.killed ? `${node.name} kill-switch enabled` : `${node.name} kill-switch restored`
+    )
+  );
   return res.json({ nodeId, killed: node.killed });
 });
 
 function paymentMiddleware() {
   return (req: Request, res: Response, next: (error?: unknown) => void) => {
     const nodeId = Number(req.params.nodeId);
-  const middleware = createCompute402Middleware({
-    nodeId,
-    routerAddress: config.routerAddress,
-    usdcAddress: config.usdcAddress,
-    operatorAddress: config.operatorAddress,
-    amountUsdc: "2000",
-    rpcUrl: config.rpcUrl,
-    simulationMode: config.simulationMode
-  });
+    const middleware = createCompute402Middleware({
+      nodeId,
+      routerAddress: config.routerAddress,
+      usdcAddress: config.usdcAddress,
+      operatorAddress: config.operatorAddress,
+      amountUsdc: "2000",
+      escrowTtlSeconds: config.escrowTtlSeconds,
+      rpcUrl: config.rpcUrl,
+      relayerPrivateKey: config.operatorPrivateKey ?? config.agentPrivateKey,
+      simulationMode: config.simulationMode
+    });
     const txHash = req.header("X-Payment-TxHash");
     const requestId = req.header("X-Escrow-RequestId");
     if (!txHash && !requestId) {
@@ -75,48 +118,66 @@ router.post("/api/nodes/:nodeId/infer", paymentMiddleware(), async (req, res) =>
   const node = getNode(nodeId);
   if (!node) return res.status(404).json({ error: "Node not found" });
 
-  if (node.killed) {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    node.consecutiveFailures += 1;
-    broadcastTrace(trace("STEP_NODE_KILLED_FAILOVER", nodeId, "Node offline: simulated load-shedding power drop", {
-      detail: "Node offline: simulated load-shedding power drop"
-    }));
-    return res.status(503).json({
-      error: "Node offline: simulated load-shedding power drop",
-      nodeId,
-      consecutiveFailures: node.consecutiveFailures
-    });
-  }
-
   const escrow = req.compute402Escrow;
   if (!escrow) return res.status(402).json({ error: "Escrow proof missing" });
-  escrows.set(escrow.requestId.toString(), {
+
+  // Always record the locked escrow and emit EscrowLocked BEFORE checking kill-switch
+  // so failover refunds can look up the active escrow and broadcast EscrowRefunded after the 8s TTL.
+  escrows.set(escrow.requestId, {
     requestId: escrow.requestId,
     nodeId,
     payer: escrow.payer,
     amountUsdc: escrow.amountUsdc,
     status: "LOCKED",
     lockTxHash: escrow.txHash,
-    expiresAt: Date.now() + 30000
+    expiresAt: escrow.expiresAt ?? Date.now() + config.escrowTtlSeconds * 1000
   });
-  broadcastTrace(trace("STEP_ESCROW_LOCKED", nodeId, `Escrow ${escrow.requestId} locked`, {
-    requestId: escrow.requestId.toString(),
-    txHash: escrow.txHash,
-    snowtraceUrl: `https://testnet.snowtrace.io/tx/${escrow.txHash}`
-  }));
+
+  broadcastTrace(
+    trace("STEP_ESCROW_LOCKED", nodeId, `Escrow ${escrow.requestId.slice(0, 10)}… locked on ${node.name}`, {
+      event: "EscrowLocked",
+      requestId: escrow.requestId,
+      txHash: escrow.txHash,
+      snowtraceUrl: snowtraceTxUrl(escrow.txHash)
+    })
+  );
+
+  if (node.killed) {
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    broadcastTrace(
+      trace("STEP_NODE_KILLED_FAILOVER", nodeId, `${node.name} offline: simulated load-shedding power drop`, {
+        requestId: escrow.requestId,
+        txHash: escrow.txHash,
+        snowtraceUrl: snowtraceTxUrl(escrow.txHash)
+      })
+    );
+    return res.status(503).json({
+      error: "Node offline: simulated load-shedding power drop",
+      nodeId,
+      requestId: escrow.requestId,
+      consecutiveFailures: node.consecutiveFailures
+    });
+  }
 
   const started = Date.now();
-  broadcastTrace(trace("STEP_INFERENCE_RUNNING", nodeId, `Inference started on ${node.name}`));
+  broadcastTrace(
+    trace("STEP_INFERENCE_RUNNING", nodeId, `Inference started on ${node.name}`, {
+      requestId: escrow.requestId
+    })
+  );
   const result = await runInference(typeof req.body.prompt === "string" ? req.body.prompt : "");
   const responseHash = computePayloadHash(result);
   const latencyMs = Date.now() - started;
-  broadcastTrace(trace("STEP_INFERENCE_RUNNING", nodeId, `Inference completed in ${latencyMs}ms`, {
-    latencyMs,
-    requestId: escrow.requestId.toString()
-  }));
+
+  broadcastTrace(
+    trace("STEP_INFERENCE_RUNNING", nodeId, `Inference completed in ${latencyMs}ms`, {
+      latencyMs,
+      requestId: escrow.requestId
+    })
+  );
 
   return res.json({
-    requestId: escrow.requestId.toString(),
+    requestId: escrow.requestId,
     nodeId,
     nodeName: node.name,
     response: result,
@@ -129,85 +190,202 @@ router.post("/api/nodes/:nodeId/ack", async (req, res) => {
   const nodeId = Number(req.params.nodeId);
   const node = getNode(nodeId);
   if (!node) return res.status(404).json({ error: "Node not found" });
-  const { requestId: requestIdText, responseHash, clientAckSig } = req.body as {
-    requestId: string;
-    responseHash: Hex;
-    clientAckSig: Hex;
+
+  const { requestId, responseHash, clientAckSig } = req.body as {
+    requestId?: string;
+    responseHash?: Hex;
+    clientAckSig?: Hex;
   };
-  if (!requestIdText || !responseHash || !clientAckSig) return res.status(400).json({ error: "Missing acknowledgement fields" });
-
-  let expectedSigner: `0x${string}` | undefined;
-  if (config.agentPrivateKey) expectedSigner = privateKeyToAccount(config.agentPrivateKey).address;
-  if (config.simulationMode && !expectedSigner) {
-    expectedSigner = privateKeyToAccount(("0x" + "1".padStart(64, "0")) as `0x${string}`).address;
+  if (!isBytes32Hex(requestId) || !isBytes32Hex(responseHash) || !clientAckSig) {
+    return res.status(400).json({ error: "Missing or invalid bytes32 acknowledgement fields" });
   }
-  if (!expectedSigner) return res.status(500).json({ error: "AGENT_PRIVATE_KEY is required for live signature verification" });
 
-  const requestId = BigInt(requestIdText);
-  const valid = await verifyDeliveryAck({
-    routerAddress: config.routerAddress,
-    chainId: 43113,
-    requestId,
-    responseHash: responseHash as Hex
-  }, clientAckSig, expectedSigner);
-  if (!valid) return res.status(401).json({ error: "Invalid DeliveryAck signature" });
+  const trackedEscrow = escrows.get(requestId);
+  let expectedSigner: Address | undefined =
+    trackedEscrow && trackedEscrow.payer !== "0x0000000000000000000000000000000000000000"
+      ? trackedEscrow.payer
+      : undefined;
 
-  let settleTxHash: Hex = keccak256(toBytes(`settled:${requestIdText}:${Date.now()}`));
-  if (!config.simulationMode && config.operatorPrivateKey) {
-    const account = privateKeyToAccount(config.operatorPrivateKey);
-    const wallet = createWalletClient({ account, chain: avalancheFuji, transport: http(config.rpcUrl) });
-    settleTxHash = await wallet.writeContract({
-      address: config.routerAddress,
-      abi: Compute402RouterAbi,
-      functionName: "capturePayment",
-      args: [requestId,       responseHash, clientAckSig],
-      account,
-      chain: avalancheFuji
+  if (!expectedSigner && config.agentPrivateKey) {
+    expectedSigner = privateKeyToAccount(config.agentPrivateKey).address;
+  }
+  if (!expectedSigner && config.simulationMode) {
+    expectedSigner = privateKeyToAccount(("0x" + "1".padStart(64, "0")) as Hex).address;
+  }
+  if (!expectedSigner) {
+    return res.status(500).json({ error: "Unable to resolve expected payer address for DeliveryAck verification" });
+  }
+
+  let settleTxHash: Hex;
+  try {
+    settleTxHash = await captureCompute402Payment({
+      requestId,
+      nodeId,
+      responseHash,
+      clientAckSig,
+      expectedPayer: expectedSigner,
+      routerAddress: config.routerAddress,
+      rpcUrl: config.rpcUrl,
+      relayerPrivateKey: config.operatorPrivateKey ?? config.agentPrivateKey,
+      simulationMode: config.simulationMode
     });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "capturePayment failed";
+    const status = message.includes("Invalid EIP-712") ? 401 : 502;
+    return res.status(status).json({ error: message });
   }
 
-  const escrow = escrows.get(requestIdText);
-  if (escrow) {
-    escrow.status = "CAPTURED";
-    escrow.settleTxHash = settleTxHash;
+  if (trackedEscrow) {
+    trackedEscrow.status = "CAPTURED";
+    trackedEscrow.settleTxHash = settleTxHash;
   }
   node.consecutiveFailures = 0;
-  broadcastTrace(trace("STEP_PAYMENT_CAPTURED", nodeId, "Escrow captured and split 70/25/5", {
-    requestId: requestIdText,
-    txHash: settleTxHash,
-    snowtraceUrl: `https://testnet.snowtrace.io/tx/${settleTxHash}`
-  }));
+
+  broadcastTrace(
+    trace("STEP_PAYMENT_CAPTURED", nodeId, "Escrow captured and split 70% Host / 25% Shareholders / 5% Treasury", {
+      event: "PaymentCaptured",
+      requestId,
+      txHash: settleTxHash,
+      snowtraceUrl: snowtraceTxUrl(settleTxHash)
+    })
+  );
+
   return res.json({
     txHash: settleTxHash,
+    snowtraceUrl: snowtraceTxUrl(settleTxHash),
     split: { hostUsdc: 1400, shareholdersUsdc: 500, treasuryUsdc: 100 }
   });
 });
 
 router.post("/api/escrows/:requestId/refund", async (req, res) => {
-  const { requestId } = req.params;
-  const escrow = escrows.get(requestId);
-  if (!escrow) return res.status(404).json({ error: "Escrow not found" });
-  escrow.status = "REFUNDED";
-  const settleTxHash = keccak256(toBytes(`refund:${requestId}:${Date.now()}`));
-  escrow.settleTxHash = settleTxHash;
-  const node = getNode(escrow.nodeId);
-  if (node) node.consecutiveFailures += 1;
-  broadcastTrace(trace("STEP_ESCROW_REFUNDED", escrow.nodeId, `Escrow ${requestId} refunded after TTL expiry`, {
-    requestId,
-    txHash: settleTxHash,
-    snowtraceUrl: `https://testnet.snowtrace.io/tx/${settleTxHash}`
-  }));
-
-  if (node && node.consecutiveFailures >= 3) {
-    node.slashed = true;
-    escrow.status = "SLASHED";
-    const slashHash = keccak256(toBytes(`slash:${node.nodeId}:${Date.now()}`));
-    broadcastTrace(trace("STEP_NODE_SLASHED", node.nodeId, `Node ${node.nodeId} slashed after 3 escrow failures`, {
-      txHash: slashHash,
-      snowtraceUrl: `https://testnet.snowtrace.io/tx/${slashHash}`
-    }));
+  const { requestId: rawRequestId } = req.params;
+  if (!isBytes32Hex(rawRequestId)) {
+    return res.status(400).json({ error: "requestId must be a valid bytes32 hex string" });
   }
-  return res.json({ requestId, status: escrow.status, consecutiveFailures: node?.consecutiveFailures ?? 0, slashed: node?.slashed ?? false });
+
+  const escrow = escrows.get(rawRequestId);
+  const node = escrow ? getNode(escrow.nodeId) : undefined;
+
+  // Idempotent return if already refunded or slashed
+  if (escrow && (escrow.status === "REFUNDED" || escrow.status === "SLASHED")) {
+    return res.json({
+      requestId: rawRequestId,
+      txHash: escrow.settleTxHash,
+      snowtraceUrl: escrow.settleTxHash ? snowtraceTxUrl(escrow.settleTxHash) : undefined,
+      status: escrow.status,
+      consecutiveFailures: node?.consecutiveFailures ?? 0,
+      slashed: node?.slashed ?? false
+    });
+  }
+
+  const bodyTxHash = (req.body as { txHash?: string } | undefined)?.txHash;
+  let settleTxHash: Hex | undefined = isBytes32Hex(bodyTxHash) ? bodyTxHash : undefined;
+
+  if (!config.simulationMode && !settleTxHash) {
+    const relayerKey = config.operatorPrivateKey ?? config.agentPrivateKey;
+    if (relayerKey) {
+      try {
+        const account = privateKeyToAccount(relayerKey);
+        const publicClient = createPublicClient({ chain: avalancheFuji, transport: http(config.rpcUrl) });
+        const walletClient = createWalletClient({ account, chain: avalancheFuji, transport: http(config.rpcUrl) });
+
+        const [, , , expiresAtSec, status] = await publicClient.readContract({
+          address: config.routerAddress,
+          abi: Compute402RouterAbi,
+          functionName: "escrows",
+          args: [rawRequestId]
+        });
+
+        if (Number(status) === 1) {
+          const latestBlock = await publicClient.getBlock();
+          if (latestBlock.timestamp < expiresAtSec) {
+            const waitSec = Math.min(10, Number(expiresAtSec - latestBlock.timestamp) + 1);
+            await new Promise((resolve) => setTimeout(resolve, waitSec * 1000));
+          }
+          const txHash = await walletClient.writeContract({
+            address: config.routerAddress,
+            abi: Compute402RouterAbi,
+            functionName: "refundExpired",
+            args: [rawRequestId],
+            account,
+            chain: avalancheFuji
+          });
+          await publicClient.waitForTransactionReceipt({ hash: txHash });
+          settleTxHash = txHash;
+        }
+      } catch {
+        // Already refunded by client / demo-tx relayer on-chain
+      }
+    }
+  }
+
+  if (!settleTxHash && config.simulationMode) {
+    settleTxHash = keccak256(toBytes(`refund:${rawRequestId}:${Date.now()}`));
+  }
+
+  if (!escrow && !settleTxHash && config.simulationMode) {
+    return res.status(404).json({ error: "Escrow not found" });
+  }
+
+  if (escrow) {
+    escrow.status = "REFUNDED";
+    if (settleTxHash) escrow.settleTxHash = settleTxHash;
+  }
+  if (node) {
+    node.consecutiveFailures += 1;
+  }
+
+  const resolvedNodeId = escrow?.nodeId ?? 1;
+  broadcastTrace(
+    trace("STEP_ESCROW_REFUNDED", resolvedNodeId, `Escrow ${rawRequestId.slice(0, 10)}… refunded after 8s TTL expiry`, {
+      event: "EscrowRefunded",
+      requestId: rawRequestId,
+      txHash: settleTxHash,
+      snowtraceUrl: settleTxHash ? snowtraceTxUrl(settleTxHash) : undefined
+    })
+  );
+
+  if (node && node.consecutiveFailures >= 3 && !node.slashed) {
+    let slashHash: Hex | undefined;
+    if (config.simulationMode) {
+      node.slashed = true;
+      if (escrow) escrow.status = "SLASHED";
+      slashHash = keccak256(toBytes(`slash:${node.nodeId}:${Date.now()}`));
+      broadcastTrace(
+        trace("STEP_NODE_SLASHED", node.nodeId, `Node ${node.nodeId} slashed 50% AVAX bond after 3 escrow failures`, {
+          event: "NodeSlashed",
+          txHash: slashHash,
+          snowtraceUrl: snowtraceTxUrl(slashHash)
+        })
+      );
+    } else if (config.operatorPrivateKey) {
+      // Note: In Live Fuji mode, slashing remains callable permissionlessly via the UI "Slash Delinquent Node" button
+      // unless auto-slash is triggered; check if already slashed on-chain to sync telemetry.
+      try {
+        const publicClient = createPublicClient({ chain: avalancheFuji, transport: http(config.rpcUrl) });
+        const [, , isActive] = await publicClient.readContract({
+          address: config.registryAddress,
+          abi: NodeRegistryAndVaultAbi,
+          functionName: "getNodeExecutionInfo",
+          args: [BigInt(node.nodeId)]
+        });
+        if (!isActive) {
+          node.slashed = true;
+        }
+      } catch {
+        // Ignore read errors
+      }
+    }
+  }
+
+  return res.json({
+    requestId: rawRequestId,
+    txHash: settleTxHash,
+    snowtraceUrl: settleTxHash ? snowtraceTxUrl(settleTxHash) : undefined,
+    status: escrow?.status ?? "REFUNDED",
+    consecutiveFailures: node?.consecutiveFailures ?? 0,
+    slashed: node?.slashed ?? false
+  });
 });
 
 router.post("/api/agent/infer", async (req, res) => {
@@ -215,17 +393,17 @@ router.post("/api/agent/infer", async (req, res) => {
   const client = new Compute402Client({
     baseUrl: `http://localhost:${config.port}`,
     routerAddress: config.routerAddress,
+    usdcAddress: config.usdcAddress,
     rpcUrl: config.rpcUrl,
     privateKey: config.agentPrivateKey,
+    escrowTtlMs: config.escrowTtlSeconds * 1000,
     simulationMode: config.simulationMode
   });
   try {
     const result = await client.infer(prompt);
-    return res.json({
-      ...result,
-      requestId: result.requestId.toString()
-    });
+    return res.json(result);
   } catch (error) {
     return res.status(502).json({ error: error instanceof Error ? error.message : "Agent inference failed" });
   }
 });
+

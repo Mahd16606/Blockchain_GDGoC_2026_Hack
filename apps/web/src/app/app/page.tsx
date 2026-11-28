@@ -7,6 +7,7 @@ import { MarketView } from "@/components/market/MarketView";
 import { PlaygroundView } from "@/components/playground/PlaygroundView";
 import { ProtocolStatsRibbon } from "@/components/shell/ProtocolStatsRibbon";
 import { StageDemoHud } from "@/components/shell/StageDemoHud";
+import { TelemetryBar } from "@/components/shell/TelemetryBar";
 import { TopNav } from "@/components/shell/TopNav";
 import { useCompute402 } from "@/context/Compute402Context";
 
@@ -16,6 +17,7 @@ export default function WorkspacePage() {
   return (
     <div className="flex min-h-screen flex-col bg-[#09090B] text-[#FAFAFA]">
       <TopNav />
+      <TelemetryBar />
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-6 py-5">
         <AnimatePresence mode="wait" initial={false}>

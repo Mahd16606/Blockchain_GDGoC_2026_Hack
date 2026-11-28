@@ -75,6 +75,8 @@ export interface UserWalletState {
 export interface ProtocolStats {
   totalFujiTxs: number;
   protocolTreasuryUsdc: number;
+  protocolRevenueUsdc: number;
+  protocolRevenueAvax: number;
   activeNodes: number;
   avgSettlementMs: number;
 }
