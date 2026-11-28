@@ -29,7 +29,8 @@
     "sync-abis": "node scripts/sync-abis.mjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit",
-    "verify": "npx tsx scripts/verify-web3.ts"
+    "verify": "npx tsx scripts/verify-web3.ts",
+    "smoke-test": "npx tsx scripts/smoke-test-fuji.ts"
   },
   "dependencies": {
     "viem": "^2.21.0"
